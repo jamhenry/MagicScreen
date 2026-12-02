@@ -70,6 +70,9 @@ public class MainForm : Form
     FlatButton minBtn;
     FlatButton maxBtn;
     FlatButton closeBtn;
+    FlatButton themeDayBtn;
+    FlatButton themeNightBtn;
+    FlatButton themeAutoBtn;
     Card cardStart;
     Label modeLabel;
     Panel modeSwatch;
@@ -88,6 +91,7 @@ public class MainForm : Form
     {
         ctx = context;
         cfg = config;
+        Theme.ApplyTheme(ThemeDarkFor(cfg.ThemeMode));
 
         // 高 DPI 下整体布局随系统缩放放大（字体按磅值本来就物理放大）
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -151,12 +155,28 @@ public class MainForm : Form
         statusLabel.ForeColor = Theme.Muted;
         statusLabel.BackColor = Theme.Bg;
         statusLabel.AutoSize = false;
-        statusLabel.Size = new Size(240, 22);
+        statusLabel.Size = new Size(200, 22);
         statusLabel.TextAlign = ContentAlignment.MiddleRight;
-        statusLabel.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 8 - 36 - 12 - 240, 17);
+        statusLabel.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 8 - 36 - 12 - 200, 17);
         statusLabel.AutoEllipsis = true;
         statusLabel.MouseDown += DragWindow;
         Controls.Add(statusLabel);
+
+        themeAutoBtn = MakeThemeButton("跟随系统", 78);
+        themeAutoBtn.Location = new Point(statusLabel.Left - 12 - 78, 16);
+        themeAutoBtn.Click += delegate { SetThemeMode(2); };
+        Controls.Add(themeAutoBtn);
+
+        themeNightBtn = MakeThemeButton("夜间", 44);
+        themeNightBtn.Location = new Point(themeAutoBtn.Left - 4 - 44, 16);
+        themeNightBtn.Click += delegate { SetThemeMode(1); };
+        Controls.Add(themeNightBtn);
+
+        themeDayBtn = MakeThemeButton("白天", 44);
+        themeDayBtn.Location = new Point(themeNightBtn.Left - 4 - 44, 16);
+        themeDayBtn.Click += delegate { SetThemeMode(0); };
+        Controls.Add(themeDayBtn);
+        UpdateThemeButtons();
 
         minBtn = MakeTitleButton("—");
         minBtn.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 8 - 36, 14);
@@ -190,6 +210,91 @@ public class MainForm : Form
         return b;
     }
 
+    FlatButton MakeThemeButton(string text, int width)
+    {
+        FlatButton b = new FlatButton();
+        b.Text = text;
+        b.Font = Theme.F9;
+        b.Ghost = true;
+        b.Size = new Size(width, 24);
+        return b;
+    }
+
+    // ------------------------------------------------------------------
+    //  界面主题：白天 / 夜间 / 跟随系统
+    // ------------------------------------------------------------------
+    static bool SystemUsesLightTheme()
+    {
+        try
+        {
+            object v = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 0);
+            return v != null && Convert.ToInt32(v) != 0;
+        }
+        catch { return false; }
+    }
+
+    static bool ThemeDarkFor(int mode)
+    {
+        if (mode == 0) return false;
+        if (mode == 1) return true;
+        return !SystemUsesLightTheme();
+    }
+
+    void SetThemeMode(int mode)
+    {
+        cfg.ThemeMode = mode;
+        ApplyThemeNow();
+    }
+
+    void UpdateThemeButtons()
+    {
+        if (themeDayBtn == null) return;
+        themeDayBtn.Selected = cfg.ThemeMode == 0;
+        themeNightBtn.Selected = cfg.ThemeMode == 1;
+        themeAutoBtn.Selected = cfg.ThemeMode == 2;
+        themeDayBtn.Invalidate();
+        themeNightBtn.Invalidate();
+        themeAutoBtn.Invalidate();
+    }
+
+    void ApplyThemeNow()
+    {
+        if (cfg == null) return;
+        UpdateThemeButtons();
+        bool dark = ThemeDarkFor(cfg.ThemeMode);
+        if (dark == Theme.IsDark) return;
+
+        Color[] oldPal = Theme.ApplyTheme(dark);
+        Dictionary<Color, Color> map = new Dictionary<Color, Color>();
+        for (int i = 0; i < oldPal.Length; i++)
+            if (oldPal[i] != Theme.Palette[i] && !map.ContainsKey(oldPal[i]))
+                map[oldPal[i]] = Theme.Palette[i];
+        RecolorTree(this, map);
+        BackColor = Theme.Bg;
+
+        if (layoutReady)
+        {
+            UpdateEffectState();
+            RefreshStatus();
+            UpdateDriverStatus();
+        }
+        Invalidate(true);
+    }
+
+    static void RecolorTree(Control parent, Dictionary<Color, Color> map)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            Color col;
+            if (map.TryGetValue(c.BackColor, out col)) c.BackColor = col;
+            if (map.TryGetValue(c.ForeColor, out col)) c.ForeColor = col;
+            RecolorTree(c, map);
+            c.Invalidate();
+        }
+    }
+
     void DragWindow(object sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left) return;
@@ -207,6 +312,17 @@ public class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x1A) // WM_SETTINGCHANGE：跟随系统模式下，系统主题变化时实时切换
+        {
+            base.WndProc(ref m);
+            if (layoutReady && cfg != null && cfg.ThemeMode == 2)
+            {
+                string area = m.LParam == IntPtr.Zero ? "" : (Marshal.PtrToStringUni(m.LParam) ?? "");
+                if (area.IndexOf("ImmersiveColorSet", StringComparison.Ordinal) >= 0)
+                    ApplyThemeNow();
+            }
+            return;
+        }
         if (m.Msg == 0x24) // WM_GETMINMAXINFO：无边框窗口最大化时贴合工作区（不盖任务栏）
         {
             base.WndProc(ref m);
@@ -798,7 +914,10 @@ public class MainForm : Form
         closeBtn.Location = new Point(W - Sc(24) - Sc(36), Sc(14));
         maxBtn.Location = new Point(closeBtn.Left - Sc(8) - Sc(36), Sc(14));
         minBtn.Location = new Point(maxBtn.Left - Sc(8) - Sc(36), Sc(14));
-        statusLabel.Location = new Point(minBtn.Left - Sc(12) - Sc(240), Sc(17));
+        statusLabel.Location = new Point(minBtn.Left - Sc(12) - Sc(200), Sc(17));
+        themeAutoBtn.Location = new Point(statusLabel.Left - Sc(12) - Sc(78), Sc(16));
+        themeNightBtn.Location = new Point(themeAutoBtn.Left - Sc(4) - Sc(44), Sc(16));
+        themeDayBtn.Location = new Point(themeNightBtn.Left - Sc(4) - Sc(44), Sc(16));
         maxBtn.Text = WindowState == FormWindowState.Maximized ? "❐" : "□";
     }
 

@@ -11,19 +11,55 @@ using System.Windows.Forms;
 
 public static class Theme
 {
-    public static readonly Color Bg        = Color.FromArgb(15, 17, 21);
-    public static readonly Color Card      = Color.FromArgb(25, 29, 36);
-    public static readonly Color CardAlt   = Color.FromArgb(32, 36, 44);
-    public static readonly Color Control   = Color.FromArgb(30, 34, 42);
-    public static readonly Color Border    = Color.FromArgb(42, 48, 59);
-    public static readonly Color Text      = Color.FromArgb(229, 231, 235);
-    public static readonly Color SubText   = Color.FromArgb(156, 163, 175);
-    public static readonly Color Muted     = Color.FromArgb(107, 114, 128);
-    public static readonly Color Accent    = Color.FromArgb(59, 130, 246);
-    public static readonly Color AccentDim = Color.FromArgb(37, 99, 235);
-    public static readonly Color Green     = Color.FromArgb(34, 197, 94);
-    public static readonly Color Red       = Color.FromArgb(239, 68, 68);
-    public static readonly Color Yellow    = Color.FromArgb(245, 158, 11);
+    // ---- 调色板（随白天/夜间切换，ApplyTheme 统一赋值）----
+    public static Color Bg, Card, CardAlt, Control, Border, Text, SubText, Muted,
+        Accent, AccentDim, Green, Red, Yellow,
+        BtnDisabledFill, BtnDisabledText, ComboDisabled, SelectedFill,
+        ToggleOff, ToggleOffHover, DangerFill;
+
+    public static bool IsDark;
+    public static Color[] Palette;
+
+    // 顺序：Bg Card CardAlt Control Border Text SubText Muted Accent AccentDim
+    //       Green Red Yellow BtnDisabledFill BtnDisabledText ComboDisabled
+    //       SelectedFill ToggleOff ToggleOffHover DangerFill
+    static readonly Color[] DarkPalette = new Color[]
+    {
+        Color.FromArgb(15, 17, 21),   Color.FromArgb(25, 29, 36),   Color.FromArgb(32, 36, 44),
+        Color.FromArgb(30, 34, 42),   Color.FromArgb(42, 48, 59),   Color.FromArgb(229, 231, 235),
+        Color.FromArgb(156, 163, 175),Color.FromArgb(107, 114, 128),Color.FromArgb(59, 130, 246),
+        Color.FromArgb(37, 99, 235),  Color.FromArgb(34, 197, 94),  Color.FromArgb(239, 68, 68),
+        Color.FromArgb(245, 158, 11), Color.FromArgb(26, 30, 37),   Color.FromArgb(90, 96, 106),
+        Color.FromArgb(24, 27, 33),   Color.FromArgb(35, 68, 130),  Color.FromArgb(58, 64, 76),
+        Color.FromArgb(76, 82, 94),   Color.FromArgb(60, 26, 30),
+    };
+    static readonly Color[] LightPalette = new Color[]
+    {
+        Color.FromArgb(243, 244, 247),Color.FromArgb(255, 255, 255),Color.FromArgb(238, 241, 246),
+        Color.FromArgb(240, 242, 246),Color.FromArgb(214, 219, 227),Color.FromArgb(31, 41, 55),
+        Color.FromArgb(92, 101, 116), Color.FromArgb(148, 155, 166),Color.FromArgb(59, 130, 246),
+        Color.FromArgb(37, 99, 235),  Color.FromArgb(34, 197, 94),  Color.FromArgb(239, 68, 68),
+        Color.FromArgb(245, 158, 11), Color.FromArgb(229, 232, 238),Color.FromArgb(156, 163, 175),
+        Color.FromArgb(233, 236, 241),Color.FromArgb(219, 234, 254),Color.FromArgb(203, 208, 216),
+        Color.FromArgb(176, 182, 191),Color.FromArgb(254, 226, 226),
+    };
+
+    static Theme() { ApplyTheme(true); }
+
+    // 切换调色板，返回旧调色板（供上层把已有控件的旧色映射为新色）
+    public static Color[] ApplyTheme(bool dark)
+    {
+        Color[] old = Palette;
+        Palette = dark ? DarkPalette : LightPalette;
+        IsDark = dark;
+        Bg = Palette[0]; Card = Palette[1]; CardAlt = Palette[2]; Control = Palette[3];
+        Border = Palette[4]; Text = Palette[5]; SubText = Palette[6]; Muted = Palette[7];
+        Accent = Palette[8]; AccentDim = Palette[9]; Green = Palette[10]; Red = Palette[11];
+        Yellow = Palette[12]; BtnDisabledFill = Palette[13]; BtnDisabledText = Palette[14];
+        ComboDisabled = Palette[15]; SelectedFill = Palette[16]; ToggleOff = Palette[17];
+        ToggleOffHover = Palette[18]; DangerFill = Palette[19];
+        return old;
+    }
 
     public static readonly Font F75  = new Font("Microsoft YaHei UI", 7.5f);
     public static readonly Font F9   = new Font("Microsoft YaHei UI", 9f);
@@ -251,7 +287,7 @@ public class DarkCombo : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float s = Theme.UiScale;
         Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        Color fill = !Enabled ? Color.FromArgb(24, 27, 33) : (hover ? Theme.CardAlt : Theme.Control);
+        Color fill = !Enabled ? Theme.ComboDisabled : (hover ? Theme.CardAlt : Theme.Control);
         using (GraphicsPath p = UiKit.RoundedPath(rect, (int)Math.Round(6 * s)))
         {
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -322,9 +358,9 @@ public class FlatButton : Control
         if (!Enabled)
         {
             using (GraphicsPath p = UiKit.RoundedPath(rect, rad))
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 30, 37)))
+            using (SolidBrush b = new SolidBrush(Theme.BtnDisabledFill))
                 g.FillPath(b, p);
-            TextRenderer.DrawText(g, Text, Font, rect, Color.FromArgb(90, 96, 106),
+            TextRenderer.DrawText(g, Text, Font, rect, Theme.BtnDisabledText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             return;
         }
@@ -334,8 +370,8 @@ public class FlatButton : Control
         Color textColor;
 
         if (Accent) { fill = hover ? Theme.Accent : Theme.AccentDim; border = fill; textColor = Color.White; }
-        else if (Danger) { fill = hover ? Color.FromArgb(220, 38, 38) : Color.FromArgb(60, 26, 30); border = Theme.Red; textColor = Theme.Red; }
-        else if (Selected) { fill = Color.FromArgb(35, 68, 130); border = Theme.Accent; textColor = Theme.Text; }
+        else if (Danger) { fill = hover ? Color.FromArgb(220, 38, 38) : Theme.DangerFill; border = Theme.Red; textColor = Theme.Red; }
+        else if (Selected) { fill = Theme.SelectedFill; border = Theme.Accent; textColor = Theme.IsDark ? Theme.Text : Theme.AccentDim; }
         else if (Ghost) { fill = hover ? Theme.Control : Color.Transparent; border = hover ? Theme.Border : Color.Transparent; textColor = Theme.SubText; }
         else { fill = hover ? Theme.CardAlt : Theme.Control; border = Theme.Border; textColor = Theme.Text; }
 
@@ -404,7 +440,7 @@ public class ToggleSwitch : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int w = Width, h = Height;
         Rectangle track = new Rectangle(0, 0, w - 1, h - 1);
-        Color fill = _checked ? (hover ? Theme.Accent : Theme.AccentDim) : (hover ? Color.FromArgb(76, 82, 94) : Color.FromArgb(58, 64, 76));
+        Color fill = _checked ? (hover ? Theme.Accent : Theme.AccentDim) : (hover ? Theme.ToggleOffHover : Theme.ToggleOff);
         using (GraphicsPath p = UiKit.RoundedPath(track, h / 2))
         using (SolidBrush b = new SolidBrush(fill))
             g.FillPath(b, p);

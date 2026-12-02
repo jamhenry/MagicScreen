@@ -111,6 +111,10 @@ public class Config
     public bool StartMinimized = false;    // 启动时最小化到托盘
     public bool AutoStart = false;         // 开机自启
 
+    // ---- 界面 ----
+    // 0=白天 1=夜间 2=跟随系统
+    public int ThemeMode = 1;
+
     public static string DirPath  { get { return AppDomain.CurrentDomain.BaseDirectory; } }
     public static string FilePath { get { return Path.Combine(DirPath, "MagicScreen.ini"); } }
     public static string SnapshotPath { get { return Path.Combine(DirPath, "topology.snapshot"); } }
@@ -169,6 +173,7 @@ public class Config
             case "maxgapms":     if (int.TryParse(v, out n)) MaxGapMs = n; break;
             case "startminimized": StartMinimized = ParseBool(v); break;
             case "autostart":    AutoStart = ParseBool(v); break;
+            case "thememode":    if (int.TryParse(v, out n)) ThemeMode = n; break;
         }
     }
 
@@ -195,6 +200,8 @@ public class Config
         lines.Add("MaxGapMs=" + MaxGapMs);
         lines.Add("StartMinimized=" + (StartMinimized ? "true" : "false"));
         lines.Add("AutoStart=" + (AutoStart ? "true" : "false"));
+        lines.Add("# 界面主题：0=白天 1=夜间 2=跟随系统");
+        lines.Add("ThemeMode=" + ThemeMode);
         string tmp = FilePath + ".tmp";
         try
         {
@@ -218,6 +225,7 @@ public class Config
         if (Refresh > 240) Refresh = 240;
         if (OverlayMode < 0 || OverlayMode > 1) OverlayMode = 0;
         if (TopologyMode < 0 || TopologyMode > 1) TopologyMode = 1;
+        if (ThemeMode < 0 || ThemeMode > 2) ThemeMode = 1;
         OverlayColor = NormalizeColor(OverlayColor);
         OverlayImage = OverlayImage == null ? "" : Path.GetFileName(OverlayImage.Trim());
         if (RequiredPresses < 2) RequiredPresses = 2;
