@@ -607,3 +607,106 @@ public class HotkeyDialog : Form
             e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
 }
+
+// ---------------------------------------------------------------------------
+//  单键录制对话框（解锁键）
+// ---------------------------------------------------------------------------
+public class KeyCaptureDialog : Form
+{
+    Label preview;
+    Keys captured = Keys.None;
+    bool has;
+
+    public string Result;
+
+    public KeyCaptureDialog(string current)
+    {
+        Text = "录制解锁键";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        BackColor = Theme.Bg;
+        ClientSize = new Size(420, 236);
+        ShowInTaskbar = false;
+        DoubleBuffered = true;
+        KeyPreview = true;
+
+        Label title = UiKit.MakeLabel("录制解锁键", Theme.F105, Theme.Text);
+        title.BackColor = Theme.Bg;
+        title.Location = new Point(24, 20);
+        Controls.Add(title);
+
+        Label hint = UiKit.MakeLabel("请按下用于解除的单键（字母、数字、F 键等，不含修饰键）", Theme.F9, Theme.SubText);
+        hint.BackColor = Theme.Bg;
+        hint.Location = new Point(24, 46);
+        Controls.Add(hint);
+
+        preview = new Label();
+        preview.Font = Theme.F16;
+        preview.ForeColor = Theme.Text;
+        preview.BackColor = Theme.Control;
+        preview.TextAlign = ContentAlignment.MiddleCenter;
+        preview.BorderStyle = BorderStyle.FixedSingle;
+        preview.Location = new Point(24, 82);
+        preview.Size = new Size(ClientSize.Width - 48, 64);
+        Keys cur;
+        if (UnlockKeyDef.TryParse(current, out cur))
+        {
+            captured = cur;
+            has = true;
+            preview.Text = UnlockKeyDef.Name(cur);
+        }
+        else
+        {
+            preview.Text = "等待按键…";
+        }
+        Controls.Add(preview);
+
+        FlatButton ok = new FlatButton();
+        ok.Text = "确定";
+        ok.Accent = true;
+        ok.Location = new Point(ClientSize.Width - 220, ClientSize.Height - 56);
+        ok.Size = new Size(92, 36);
+        ok.Click += delegate { Ok(); };
+        Controls.Add(ok);
+
+        FlatButton cancel = new FlatButton();
+        cancel.Text = "取消";
+        cancel.Ghost = true;
+        cancel.Location = new Point(ClientSize.Width - 116, ClientSize.Height - 56);
+        cancel.Size = new Size(92, 36);
+        cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+        Controls.Add(cancel);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        Keys key = keyData & Keys.KeyCode;
+        if (key == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+        if (key == Keys.Enter) { Ok(); return true; }
+        if (!UnlockKeyDef.IsValid(key)) return true;
+        captured = key;
+        has = true;
+        preview.Text = UnlockKeyDef.Name(key);
+        return true;
+    }
+
+    void Ok()
+    {
+        if (!has)
+        {
+            MessageBox.Show(this, "请先按下一个按键。", "还没有按键",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Result = captured.ToString();
+        DialogResult = DialogResult.OK;
+        Close();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using (Pen pen = new Pen(Theme.Border, 1))
+            e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+}

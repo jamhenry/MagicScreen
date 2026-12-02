@@ -1,5 +1,5 @@
 // ============================================================================
-//  程序入口：单实例、参数、崩溃兜底、托盘/热键/Z 键钩子、测试模式、自检
+//  程序入口：单实例、参数、崩溃兜底、托盘/热键/解锁键钩子、测试模式、自检
 // ============================================================================
 
 using System;
@@ -107,9 +107,11 @@ public class AppCtx : ApplicationContext
     EventWaitHandle showEvent;
     bool exiting;
     bool autoExit;
-    bool zDown;
-    int zCount;
-    DateTime zLast = DateTime.MinValue;
+    Keys unlockKey = Keys.Z;
+    string unlockKeyName = "Z";
+    bool unlockDown;
+    int unlockCount;
+    DateTime unlockLast = DateTime.MinValue;
 
     public RemoteSession Session { get { return session; } }
     public bool HookAvailable { get { return hook != null && hook.Installed; } }
@@ -144,6 +146,7 @@ public class AppCtx : ApplicationContext
         if (!hotkey.Register(cfg.Hotkey))
             Log.Write("备用热键注册失败：" + cfg.Hotkey);
 
+        ApplyUnlockKey();
         overlay = new ProgressOverlay();
         session.Changed += OnSessionChanged;
 
@@ -239,7 +242,7 @@ public class AppCtx : ApplicationContext
             }
         }
 
-        hook.SwallowZ = true;
+        hook.SwallowKey = unlockKey;
         session.StartAsync(Cfg, delegate(bool ok, string err)
         {
             try
@@ -250,7 +253,7 @@ public class AppCtx : ApplicationContext
                     tray.Update();
                     if (!ok)
                     {
-                        hook.SwallowZ = false;
+                        hook.SwallowKey = Keys.None;
                         if (autoExit) { Log.Write("启动失败：" + err); ExitApp(); }
                         else MessageBox.Show(Form, err, "无法开启远程模式",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -292,36 +295,36 @@ public class AppCtx : ApplicationContext
     }
 
     // ------------------------------------------------------------------
-    //  Z 键连按
+    //  解锁键连按
     // ------------------------------------------------------------------
     void OnHookKeyDown(Keys key)
     {
-        if (key != Keys.Z) return;
+        if (key != unlockKey) return;
         if (!session.IsActive) return;
-        if (zDown) return; // 过滤操作系统按键重复
-        zDown = true;
+        if (unlockDown) return; // 过滤操作系统按键重复
+        unlockDown = true;
 
         DateTime now = DateTime.Now;
-        if (zCount > 0 && (now - zLast).TotalMilliseconds > Cfg.MaxGapMs) zCount = 0;
-        zLast = now;
-        zCount++;
+        if (unlockCount > 0 && (now - unlockLast).TotalMilliseconds > Cfg.MaxGapMs) unlockCount = 0;
+        unlockLast = now;
+        unlockCount++;
 
-        if (zCount >= Cfg.RequiredPresses)
+        if (unlockCount >= Cfg.RequiredPresses)
         {
-            zCount = 0;
+            unlockCount = 0;
             overlay.CompleteAndHide();
-            tray.ShowBalloon("正在解除…", "已连按 Z 键，正在恢复显示");
+            tray.ShowBalloon("正在解除…", "已连按 " + unlockKeyName + " 键，正在恢复显示");
             StopSession();
         }
         else
         {
-            overlay.ShowProgress(zCount, Cfg.RequiredPresses);
+            overlay.ShowProgress(unlockCount, Cfg.RequiredPresses, unlockKeyName);
         }
     }
 
     void OnHookKeyUp(Keys key)
     {
-        if (key == Keys.Z) zDown = false;
+        if (key == unlockKey) unlockDown = false;
     }
 
     void OnHotkey()
@@ -337,7 +340,7 @@ public class AppCtx : ApplicationContext
     void OnSessionChanged()
     {
         bool active = session.IsActive || session.CurrentState == RemoteSession.State.Starting;
-        if (hook != null) hook.SwallowZ = active;
+        if (hook != null) hook.SwallowKey = active ? unlockKey : Keys.None;
         try
         {
             Form.BeginInvoke(new Action(delegate
@@ -369,7 +372,19 @@ public class AppCtx : ApplicationContext
                     "热键不可用", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
+        ApplyUnlockKey();
         tray.Update();
+    }
+
+    void ApplyUnlockKey()
+    {
+        Keys k;
+        if (!UnlockKeyDef.TryParse(Cfg.UnlockKey, out k)) k = Keys.Z;
+        unlockKey = k;
+        unlockKeyName = UnlockKeyDef.Name(k);
+        bool active = session != null
+            && (session.IsActive || session.CurrentState == RemoteSession.State.Starting);
+        if (hook != null) hook.SwallowKey = active ? unlockKey : Keys.None;
     }
 
     public static void ApplyAutoStart(bool on)
@@ -479,7 +494,7 @@ public class KeyboardHook : IDisposable
 
     IntPtr hookId = IntPtr.Zero;
     LowLevelKeyboardProc proc;
-    public bool SwallowZ;
+    public Keys SwallowKey = Keys.None; // 远程模式期间吞掉的按键（None=不拦截）
 
     public bool Installed { get { return hookId != IntPtr.Zero; } }
     public event Action<Keys> KeyDown;
@@ -520,8 +535,8 @@ public class KeyboardHook : IDisposable
                     }
                 }
                 catch { }
-                // 防窥模式中吞掉 Z，避免字符漏进前台窗口
-                if (SwallowZ && (k.vkCode == (uint)Keys.Z)) return (IntPtr)1;
+                // 远程模式中吞掉解锁键，避免按键漏进前台窗口
+                if (SwallowKey != Keys.None && k.vkCode == (uint)SwallowKey) return (IntPtr)1;
             }
         }
         return CallNextHookEx(hookId, nCode, wParam, lParam);
@@ -608,6 +623,7 @@ public class ProgressOverlay : Form
 {
     int count;
     int required = 5;
+    string keyName = "Z";
     bool complete;
     System.Windows.Forms.Timer hideTimer;
 
@@ -638,10 +654,11 @@ public class ProgressOverlay : Form
         }
     }
 
-    public void ShowProgress(int c, int req)
+    public void ShowProgress(int c, int req, string key)
     {
         count = c;
         required = Math.Max(1, req);
+        keyName = string.IsNullOrEmpty(key) ? "Z" : key;
         complete = false;
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Bottom - Height - 96);
@@ -685,7 +702,7 @@ public class ProgressOverlay : Form
         using (Font f = new Font("Microsoft YaHei UI", 9.5f))
         using (SolidBrush sub = new SolidBrush(Color.FromArgb(156, 163, 175)))
         {
-            string cap = complete ? "正在恢复显示…" : "连按 Z 键解除防窥  " + count + " / " + required;
+            string cap = complete ? "正在恢复显示…" : "连按 " + keyName + " 键解除防窥  " + count + " / " + required;
             SizeF sz = g.MeasureString(cap, f);
             g.DrawString(cap, f, sub, (Width - sz.Width) / 2, 14);
         }
@@ -866,12 +883,19 @@ public static class SelfTest
             lines.Add("程序目录：" + Config.DirPath);
             lines.Add("配置：分辨率 " + cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
                 + "，拓扑=" + (cfg.TopologyMode == 0 ? "独占" : "扩展")
-                + "，热键=" + cfg.Hotkey + "，DDC=" + cfg.DdcOffPhysical);
+                + "，热键=" + cfg.Hotkey + "，DDC=" + cfg.DdcOffPhysical
+                + "，解锁键=" + cfg.UnlockKey + "×" + cfg.RequiredPresses);
 
             HotkeyDef hk;
             bool hkOk = HotkeyDef.TryParse(cfg.Hotkey, out hk);
             lines.Add("热键解析：" + (hkOk ? "OK (" + hk.Text + ")" : "失败"));
             if (!hkOk) allOk = false;
+
+            Keys uk;
+            bool ukOk = UnlockKeyDef.TryParse(cfg.UnlockKey, out uk);
+            lines.Add("解锁键解析：" + (ukOk ? "OK (" + UnlockKeyDef.Name(uk) + " × " + cfg.RequiredPresses + " 次)"
+                : "失败，将回退为 Z"));
+            if (!ukOk) allOk = false;
 
             VddStatus st = ParsecVdd.QueryStatus();
             lines.Add("驱动状态：" + st + "（" + RemoteSession.VddStatusText(st) + "）");

@@ -97,8 +97,9 @@ public class Config
     public List<string> CustomPresets = new List<string>(); // 额外自定义分辨率 "WxH@Hz"，最多 4 个（第 5 个槽留给当前选择）
 
     // ---- 解除方式 ----
+    public string UnlockKey = "Z";               // 连按解除键（单键：字母/数字/F 键等）
     public string Hotkey = "Ctrl+Alt+Shift+F12"; // 备用退出热键
-    public int  RequiredPresses = 5;             // 连按 Z 次数（固定功能，仅数量可调）
+    public int  RequiredPresses = 5;             // 连按解锁键次数
     public int  MaxGapMs = 2000;                 // 连按间隔上限
 
     // ---- 启动项 ----
@@ -157,6 +158,7 @@ public class Config
                     if (t.Length > 0 && CustomPresets.Count < 4) CustomPresets.Add(t);
                 }
                 break;
+            case "unlockkey":    UnlockKey = v; break;
             case "hotkey":       Hotkey = v; break;
             case "requiredpresses": if (int.TryParse(v, out n)) RequiredPresses = n; break;
             case "maxgapms":     if (int.TryParse(v, out n)) MaxGapMs = n; break;
@@ -181,6 +183,7 @@ public class Config
         lines.Add("SustainOffExtend=" + (SustainOffExtend ? "true" : "false"));
         lines.Add("CustomPresets=" + string.Join("|", CustomPresets.ToArray()));
         lines.Add("# 解除方式");
+        lines.Add("UnlockKey=" + UnlockKey);
         lines.Add("Hotkey=" + Hotkey);
         lines.Add("RequiredPresses=" + RequiredPresses);
         lines.Add("MaxGapMs=" + MaxGapMs);
@@ -215,6 +218,9 @@ public class Config
         if (MaxGapMs > 10000) MaxGapMs = 10000;
         HotkeyDef hk;
         if (!HotkeyDef.TryParse(Hotkey, out hk)) Hotkey = "Ctrl+Alt+Shift+F12";
+        Keys uk;
+        if (!UnlockKeyDef.TryParse(UnlockKey, out uk)) UnlockKey = "Z";
+        else UnlockKey = uk.ToString();
         // 自定义分辨率去重、校验
         for (int i = CustomPresets.Count - 1; i >= 0; i--)
         {
@@ -328,5 +334,47 @@ public class HotkeyDef
         if ((k & Keys.Alt) != 0) mods |= MOD_ALT;
         if ((k & Keys.Shift) != 0) mods |= MOD_SHIFT;
         return mods;
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  连按解除键：单键解析（字母/数字/F 键/空格等，不含修饰键）
+//  配置里存 Keys 枚举名：Z、F8、D5……；显示时数字键还原成 0-9
+// ---------------------------------------------------------------------------
+public static class UnlockKeyDef
+{
+    public static bool TryParse(string s, out Keys key)
+    {
+        key = Keys.None;
+        if (string.IsNullOrEmpty(s)) return false;
+        s = s.Trim();
+        if (s.Length == 1 && s[0] >= '0' && s[0] <= '9')
+        {
+            key = (Keys)((int)Keys.D0 + (s[0] - '0'));
+            return true;
+        }
+        Keys k;
+        if (!Enum.TryParse<Keys>(s, true, out k)) return false;
+        if (!IsValid(k)) return false;
+        key = k;
+        return true;
+    }
+
+    public static bool IsValid(Keys k)
+    {
+        if (k == Keys.None) return false;
+        if ((k & Keys.Modifiers) != 0) return false; // Control/Shift/Alt 修饰位
+        if (k == Keys.ShiftKey || k == Keys.ControlKey || k == Keys.Menu
+            || k == Keys.LWin || k == Keys.RWin) return false;
+        if (k == Keys.Escape || k == Keys.Enter) return false;
+        return true;
+    }
+
+    public static string Name(Keys k)
+    {
+        int v = (int)k;
+        if (v >= (int)Keys.D0 && v <= (int)Keys.D9)
+            return ((char)('0' + (v - (int)Keys.D0))).ToString();
+        return k.ToString();
     }
 }

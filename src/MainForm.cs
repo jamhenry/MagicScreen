@@ -38,6 +38,7 @@ public class MainForm : Form
     DarkCombo pressCombo;
     FlatButton exclusiveBtn;
     FlatButton extendBtn;
+    FlatButton unlockKeyBtn;
     FlatButton hotkeyBtn;
     ToggleSwitch toggleDdc;
     ToggleSwitch toggleSustain;
@@ -325,10 +326,31 @@ public class MainForm : Form
         cardD.Title = "解除方式（内置，必读）";
         cardD.Subtitle = "屏幕被遮蔽后，用下面任一方式恢复";
         cardD.Location = new Point(x, 250);
-        cardD.Size = new Size(434, 170);
+        cardD.Size = new Size(434, 190);
         Controls.Add(cardD);
 
-        AddLabel(cardD, "连按 Z 键次数", 20, 84, Theme.F9, Theme.SubText);
+        AddLabel(cardD, "解锁键", 20, 84, Theme.F9, Theme.SubText);
+        unlockKeyBtn = new FlatButton();
+        unlockKeyBtn.Text = cfg.UnlockKey;
+        unlockKeyBtn.Size = new Size(64, 32);
+        unlockKeyBtn.Location = new Point(118, 78);
+        unlockKeyBtn.Font = Theme.F9;
+        unlockKeyBtn.Click += delegate
+        {
+            using (KeyCaptureDialog dlg = new KeyCaptureDialog(cfg.UnlockKey))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null)
+                {
+                    cfg.UnlockKey = dlg.Result;
+                    Keys uk;
+                    unlockKeyBtn.Text = UnlockKeyDef.TryParse(cfg.UnlockKey, out uk)
+                        ? UnlockKeyDef.Name(uk) : cfg.UnlockKey;
+                }
+            }
+        };
+        cardD.Controls.Add(unlockKeyBtn);
+
+        AddLabel(cardD, "连按次数", 200, 84, Theme.F9, Theme.SubText);
         pressCombo = UiKit.MakeCombo(100);
         for (int i = 2; i <= 10; i++) pressCombo.Items.Add(i + " 次");
         pressCombo.Location = new Point(434 - 20 - 100, 78);
@@ -358,10 +380,12 @@ public class MainForm : Form
         };
         cardD.Controls.Add(hotkeyBtn);
 
+        AddLabel(cardD, "解锁键在远程模式期间会被拦截，不会输入到远控画面。", 20, 158, Theme.F9, Theme.SubText);
+
         Card cardE = new Card();
         cardE.Title = "启动";
         cardE.Subtitle = "";
-        cardE.Location = new Point(x, 436);
+        cardE.Location = new Point(x, 452);
         cardE.Size = new Size(434, 130);
         Controls.Add(cardE);
 
@@ -440,6 +464,9 @@ public class MainForm : Form
             pressCombo.SelectedIndex = presses - 2;
             toggleStartMin.Checked = cfg.StartMinimized;
             toggleAutoStart.Checked = cfg.AutoStart;
+            Keys uk;
+            unlockKeyBtn.Text = UnlockKeyDef.TryParse(cfg.UnlockKey, out uk)
+                ? UnlockKeyDef.Name(uk) : "Z";
             hotkeyBtn.Text = cfg.Hotkey;
             SetTopology(cfg.TopologyMode);
         }
