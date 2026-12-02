@@ -75,6 +75,15 @@ public class MainForm : Form
     Panel modeSwatch;
     bool layoutReady;
 
+    // 等比缩放用的基准布局快照（S=1 时的控件边界与字体）
+    class UiItem
+    {
+        public Control C;
+        public Rectangle Base;
+        public Font BaseFont;
+    }
+    readonly List<UiItem> uiItems = new List<UiItem>();
+
     public MainForm(AppCtx context, Config config)
     {
         ctx = context;
@@ -238,7 +247,7 @@ public class MainForm : Form
                         return;
                     }
                 }
-                if (p.Y >= 0 && p.Y < 56 && p.X > 0 && p.X < Width - 120)
+                if (p.Y >= 0 && p.Y < Sc(56) && p.X > 0 && p.X < Width - Sc(150))
                 {
                     m.Result = (IntPtr)2; // HTCAPTION
                     return;
@@ -701,7 +710,10 @@ public class MainForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        MinimumSize = new Size(Sc(940), Sc(680));
+        if (uiItems.Count == 0) CaptureUi(this);
+        MinimumSize = new Size(
+            (int)Math.Round(940 * DeviceDpi / 96.0),
+            (int)Math.Round(680 * DeviceDpi / 96.0));
         ApplyLayout();
         LayoutCardB();
     }
@@ -712,14 +724,47 @@ public class MainForm : Form
         ApplyLayout();
     }
 
-    int Sc(int v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
+    int Sc(int v) { return (int)Math.Round(v * DeviceDpi / 96.0 * Theme.UiScale); }
+
+    void CaptureUi(Control parent)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            UiItem it = new UiItem();
+            it.C = c;
+            it.Base = c.Bounds;
+            it.BaseFont = c.Font;
+            uiItems.Add(it);
+            CaptureUi(c);
+        }
+    }
+
+    void ApplyScale(float s)
+    {
+        Theme.UiScale = s;
+        foreach (UiItem it in uiItems)
+        {
+            Rectangle b = it.Base;
+            it.C.Bounds = new Rectangle((int)Math.Round(b.X * s), (int)Math.Round(b.Y * s),
+                (int)Math.Round(b.Width * s), (int)Math.Round(b.Height * s));
+            it.C.Font = Theme.Scaled(it.BaseFont);
+            it.C.Invalidate();
+        }
+        LayoutCardB();
+    }
 
     // 可缩放布局：卡片网格随窗口水平/垂直居中，底栏贴底（与上方卡片、窗口底边等距），
-    // 状态行固定在底边上方。
+    // 状态行固定在底边上方。横纵同时放大时整体等比放大（取两轴比例较小者）。
     void ApplyLayout()
     {
         if (!layoutReady) return;
         int W = ClientSize.Width, H = ClientSize.Height;
+
+        float kk = DeviceDpi / 96f;
+        float s = Math.Min(W / (940f * kk), H / (680f * kk));
+        s = (float)(Math.Round(Math.Max(1f, Math.Min(4f, s)) * 20) / 20.0);
+        if (Math.Abs(s - Theme.UiScale) > 0.001f && uiItems.Count > 0)
+            ApplyScale(s);
 
         int dx = Math.Max(0, (W - Sc(940)) / 2);
         int btnH = Sc(40);
@@ -758,11 +803,11 @@ public class MainForm : Form
     }
 
     // 卡片子标题由 Card 自己绘制（y=38*k 处），内容行必须按实测文字高度从子标题下方
-    // 排起，任何 DPI/字体渲染差异下都不会与子标题重叠。
+    // 排起，任何 DPI/字体渲染差异或整体缩放比例下都不会与子标题重叠。
     void LayoutCardB()
     {
-        float k = DeviceDpi / 96f;
-        int subBottom = (int)(38 * k) + TextRenderer.MeasureText(cardB.Subtitle, Theme.F9).Height;
+        float k = DeviceDpi / 96f * Theme.UiScale;
+        int subBottom = (int)(38 * k) + TextRenderer.MeasureText(cardB.Subtitle, Theme.Scaled(Theme.F9)).Height;
         int rowY = subBottom + (int)(10 * k);
 
         schemePhysBtn.Top = rowY;

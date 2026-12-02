@@ -34,6 +34,22 @@ public static class Theme
     public static readonly Font F14  = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
     public static readonly Font F16  = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
     public static readonly Font F9B  = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+
+    // 窗口整体等比缩放系数（1 = 基础 940×680 画布）。字体按系数生成缓存副本。
+    public static float UiScale = 1f;
+    static readonly Dictionary<string, Font> scaledFonts = new Dictionary<string, Font>();
+
+    public static Font Scaled(Font f)
+    {
+        if (UiScale <= 1.001f) return f;
+        string key = UiScale.ToString("0.00") + "|" + f.FontFamily.Name + "|"
+            + f.SizeInPoints.ToString("0.##") + "|" + (int)f.Style;
+        Font r;
+        if (scaledFonts.TryGetValue(key, out r)) return r;
+        r = new Font(f.FontFamily, f.SizeInPoints * UiScale, f.Style);
+        scaledFonts[key] = r;
+        return r;
+    }
 }
 
 public static class UiKit
@@ -141,11 +157,12 @@ public class DarkCombo : Control
         lb.BackColor = Theme.Control;
         lb.ForeColor = Theme.Text;
         lb.Font = Font;
-        int itemH = Font.Height + 8;
+        int itemH = Font.Height + (int)Math.Round(8 * Theme.UiScale);
         lb.ItemHeight = itemH;
         lb.IntegralHeight = false;
         lb.DrawMode = DrawMode.OwnerDrawFixed;
-        int listHeight = Math.Min(300, Math.Max(itemH + 2, items.Count * itemH + 2));
+        int listHeight = Math.Min((int)Math.Round(300 * Theme.UiScale),
+            Math.Max(itemH + 2, items.Count * itemH + 2));
         lb.Width = Width;
         lb.Height = listHeight;
         for (int i = 0; i < items.Count; i++) lb.Items.Add(items[i]);
@@ -160,21 +177,24 @@ public class DarkCombo : Control
             object item = ((ListBox)s).Items[de.Index];
             string text = item == null ? "" : item.ToString();
             ResEntry re = item as ResEntry;
+            int padX = (int)Math.Round(8 * Theme.UiScale);
+            int padY = (int)Math.Round(4 * Theme.UiScale);
             if (re != null && !string.IsNullOrEmpty(re.Rates))
             {
                 // 分辨率 + 小号字体刷新率后缀，如 "1920 × 1080   24/30/60/144/240Hz"
+                Font small = Theme.Scaled(Theme.F75);
                 TextRenderer.DrawText(de.Graphics, text, de.Font,
-                    new Point(de.Bounds.X + 8, de.Bounds.Y + 4), Theme.Text);
+                    new Point(de.Bounds.X + padX, de.Bounds.Y + padY), Theme.Text);
                 Size main = TextRenderer.MeasureText(de.Graphics, text, de.Font);
-                TextRenderer.DrawText(de.Graphics, re.Rates, Theme.F75,
-                    new Point(de.Bounds.X + 8 + main.Width + 12,
-                        de.Bounds.Y + 4 + de.Font.Height - Theme.F75.Height),
+                TextRenderer.DrawText(de.Graphics, re.Rates, small,
+                    new Point(de.Bounds.X + padX + main.Width + (int)Math.Round(12 * Theme.UiScale),
+                        de.Bounds.Y + padY + de.Font.Height - small.Height),
                     Theme.SubText);
             }
             else
             {
                 using (SolidBrush f = new SolidBrush(Theme.Text))
-                    de.Graphics.DrawString(text, de.Font, f, de.Bounds.X + 8, de.Bounds.Y + 4);
+                    de.Graphics.DrawString(text, de.Font, f, de.Bounds.X + padX, de.Bounds.Y + padY);
             }
         };
         lb.Click += delegate
@@ -229,9 +249,10 @@ public class DarkCombo : Control
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        float s = Theme.UiScale;
         Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
         Color fill = !Enabled ? Color.FromArgb(24, 27, 33) : (hover ? Theme.CardAlt : Theme.Control);
-        using (GraphicsPath p = UiKit.RoundedPath(rect, 6))
+        using (GraphicsPath p = UiKit.RoundedPath(rect, (int)Math.Round(6 * s)))
         {
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             using (Pen pen = new Pen(Theme.Border, 1)) g.DrawPath(pen, p);
@@ -240,15 +261,17 @@ public class DarkCombo : Control
         object item = SelectedItem;
         string text = item == null ? "" : item.ToString();
         Color textColor = Enabled ? Theme.Text : Theme.Muted;
-        Rectangle textRect = new Rectangle(10, 0, Width - 36, Height);
+        Rectangle textRect = new Rectangle((int)Math.Round(10 * s), 0,
+            Width - (int)Math.Round(36 * s), Height);
         TextRenderer.DrawText(g, text, Font, textRect, textColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-        int cx = Width - 17, cy = Height / 2;
-        using (Pen pen = new Pen(Enabled ? Theme.SubText : Theme.Muted, 1.6f))
+        int cx = Width - (int)Math.Round(17 * s), cy = Height / 2;
+        int a = Math.Max(2, (int)Math.Round(4 * s));
+        using (Pen pen = new Pen(Enabled ? Theme.SubText : Theme.Muted, Math.Max(1f, 1.6f * s)))
         {
-            g.DrawLine(pen, cx - 4, cy - 2, cx, cy + 2);
-            g.DrawLine(pen, cx, cy + 2, cx + 4, cy - 2);
+            g.DrawLine(pen, cx - a, cy - a / 2, cx, cy + a / 2);
+            g.DrawLine(pen, cx, cy + a / 2, cx + a, cy - a / 2);
         }
     }
 
@@ -294,10 +317,11 @@ public class FlatButton : Control
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        int rad = (int)Math.Round(8 * Theme.UiScale);
 
         if (!Enabled)
         {
-            using (GraphicsPath p = UiKit.RoundedPath(rect, 8))
+            using (GraphicsPath p = UiKit.RoundedPath(rect, rad))
             using (SolidBrush b = new SolidBrush(Color.FromArgb(26, 30, 37)))
                 g.FillPath(b, p);
             TextRenderer.DrawText(g, Text, Font, rect, Color.FromArgb(90, 96, 106),
@@ -315,7 +339,7 @@ public class FlatButton : Control
         else if (Ghost) { fill = hover ? Theme.Control : Color.Transparent; border = hover ? Theme.Border : Color.Transparent; textColor = Theme.SubText; }
         else { fill = hover ? Theme.CardAlt : Theme.Control; border = Theme.Border; textColor = Theme.Text; }
 
-        using (GraphicsPath p = UiKit.RoundedPath(rect, 8))
+        using (GraphicsPath p = UiKit.RoundedPath(rect, rad))
         {
             if (fill != Color.Transparent)
                 using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -325,7 +349,7 @@ public class FlatButton : Control
 
         if (pressed)
             using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 0, 0, 0)))
-            using (GraphicsPath p2 = UiKit.RoundedPath(rect, 8))
+            using (GraphicsPath p2 = UiKit.RoundedPath(rect, rad))
                 g.FillPath(b, p2);
 
         TextRenderer.DrawText(g, Text, Font, rect, textColor,
@@ -385,10 +409,11 @@ public class ToggleSwitch : Control
         using (SolidBrush b = new SolidBrush(fill))
             g.FillPath(b, p);
 
-        int knob = h - 8;
-        int x = _checked ? w - knob - 4 : 4;
+        int m = Math.Max(2, (int)Math.Round(4 * Theme.UiScale));
+        int knob = h - m * 2;
+        int x = _checked ? w - knob - m : m;
         using (SolidBrush b = new SolidBrush(Color.White))
-            g.FillEllipse(b, x, 4, knob, knob);
+            g.FillEllipse(b, x, m, knob, knob);
     }
 }
 
@@ -413,17 +438,17 @@ public class Card : Panel
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (GraphicsPath p = UiKit.RoundedPath(rect, 12))
+        using (GraphicsPath p = UiKit.RoundedPath(rect, (int)Math.Round(12 * Theme.UiScale)))
         {
             using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
             using (Pen pen = new Pen(Theme.Border, 1)) g.DrawPath(pen, p);
         }
-        float k = DeviceDpi / 96f;
+        float k = DeviceDpi / 96f * Theme.UiScale;
         if (Title.Length > 0)
-            TextRenderer.DrawText(g, Title, Theme.F105,
+            TextRenderer.DrawText(g, Title, Theme.Scaled(Theme.F105),
                 new Point((int)(20 * k), (int)(16 * k)), Theme.Text);
         if (Subtitle.Length > 0)
-            TextRenderer.DrawText(g, Subtitle, Theme.F9,
+            TextRenderer.DrawText(g, Subtitle, Theme.Scaled(Theme.F9),
                 new Point((int)(20 * k), (int)(38 * k)), Theme.SubText);
         base.OnPaint(e);
     }
@@ -462,7 +487,7 @@ public class MaskPreview : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (Mode == 1) EnsureImage();
         Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (GraphicsPath p = UiKit.RoundedPath(rect, 6))
+        using (GraphicsPath p = UiKit.RoundedPath(rect, (int)Math.Round(6 * Theme.UiScale)))
         {
             using (SolidBrush b = new SolidBrush(Fill)) g.FillPath(b, p);
             if (Mode == 1)
@@ -475,7 +500,7 @@ public class MaskPreview : Control
                 }
                 else
                 {
-                    TextRenderer.DrawText(g, "未选择图片", Theme.F9, rect, Theme.SubText,
+                    TextRenderer.DrawText(g, "未选择图片", Theme.Scaled(Theme.F9), rect, Theme.SubText,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
                 g.ResetClip();
@@ -566,10 +591,10 @@ public class AvatarBadge : Control
             }
             else
             {
-                TextRenderer.DrawText(g, "GH", Theme.F105, rect, Theme.SubText,
+                TextRenderer.DrawText(g, "GH", Theme.Scaled(Theme.F105), rect, Theme.SubText,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            using (Pen pen = new Pen(Theme.Border, 2)) g.DrawEllipse(pen, rect);
+            using (Pen pen = new Pen(Theme.Border, Math.Max(1f, 2 * Theme.UiScale))) g.DrawEllipse(pen, rect);
         }
         base.OnPaint(e);
     }
