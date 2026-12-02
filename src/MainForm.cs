@@ -515,20 +515,20 @@ public class MainForm : Form
 
         AddLabel(cardD, "解锁键在远程模式期间会被拦截，不会输入到远控画面。", 20, 158, Theme.F9, Theme.SubText);
 
-        // GitHub 主页（与左列“启动”卡片同尺寸对齐）
+        // 作者（与左列“启动”卡片同尺寸对齐，整卡点击打开项目页）
         Card cardGit = new Card();
-        cardGit.Title = "GitHub 主页";
+        cardGit.Title = "作者";
         cardGit.Subtitle = "";
         cardGit.Location = new Point(x, 452);
         cardGit.Size = new Size(434, 130);
         cardGit.Cursor = Cursors.Hand;
-        cardGit.Click += delegate { OpenGithub(); };
+        cardGit.Click += delegate { OpenProjectPage(); };
         Controls.Add(cardGit);
 
         AvatarBadge avatar = new AvatarBadge();
         avatar.Size = new Size(64, 64);
         avatar.Location = new Point(24, 38);
-        avatar.Click += delegate { OpenGithub(); };
+        avatar.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(avatar);
 
         Label ghName = new Label();
@@ -538,20 +538,9 @@ public class MainForm : Form
         ghName.BackColor = Theme.Card;
         ghName.AutoSize = true;
         ghName.Cursor = Cursors.Hand;
-        ghName.Location = new Point(104, 44);
-        ghName.Click += delegate { OpenGithub(); };
+        ghName.Location = new Point(106, 58);
+        ghName.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(ghName);
-
-        Label ghLink = new Label();
-        ghLink.Text = "github.com/jamhenry";
-        ghLink.Font = Theme.F9;
-        ghLink.ForeColor = Theme.Accent;
-        ghLink.BackColor = Theme.Card;
-        ghLink.AutoSize = true;
-        ghLink.Cursor = Cursors.Hand;
-        ghLink.Location = new Point(106, 72);
-        ghLink.Click += delegate { OpenGithub(); };
-        cardGit.Controls.Add(ghLink);
 
         Label ghArrow = new Label();
         ghArrow.Text = "↗";
@@ -560,14 +549,14 @@ public class MainForm : Form
         ghArrow.BackColor = Theme.Card;
         ghArrow.AutoSize = true;
         ghArrow.Cursor = Cursors.Hand;
-        ghArrow.Location = new Point(398, 44);
-        ghArrow.Click += delegate { OpenGithub(); };
+        ghArrow.Location = new Point(398, 56);
+        ghArrow.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(ghArrow);
     }
 
-    void OpenGithub()
+    void OpenProjectPage()
     {
-        try { System.Diagnostics.Process.Start("https://github.com/jamhenry"); } catch { }
+        try { System.Diagnostics.Process.Start("https://github.com/jamhenry/MagicScreen"); } catch { }
     }
 
     // ------------------------------------------------------------------
