@@ -203,6 +203,18 @@ class OverlayConfigTests(unittest.TestCase):
         c2.clamp()
         self.assertEqual(c2.overlay_color, "#34D399")
 
+    def test_overlay_forces_extend(self):
+        c = cfgmod.Config()
+        c.topology_mode = 0
+        c.overlay_enabled = True
+        c.clamp()
+        self.assertEqual(c.topology_mode, 1)
+
+        c2 = cfgmod.Config()
+        c2.topology_mode = 0
+        c2.clamp()
+        self.assertEqual(c2.topology_mode, 0)
+
     def test_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "magicscreen.ini")

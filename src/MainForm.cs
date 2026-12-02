@@ -215,7 +215,15 @@ public class MainForm : Form
         exclusiveBtn.Text = "独占（推荐）";
         exclusiveBtn.Size = new Size(130, 36);
         exclusiveBtn.Location = new Point(118, 202);
-        exclusiveBtn.Click += delegate { SetTopology(0); };
+        exclusiveBtn.Click += delegate
+        {
+            SetTopology(0);
+            if (cfg.OverlayEnabled)
+            {
+                SetHideMethod(false);
+                ctx.Toast("布局已调整", "独占布局会断开物理屏，遮蔽方式已改为 DDC 熄屏");
+            }
+        };
         cardA.Controls.Add(exclusiveBtn);
 
         extendBtn = new FlatButton();
@@ -257,7 +265,15 @@ public class MainForm : Form
         hideOverlayBtn.Size = new Size(130, 32);
         hideOverlayBtn.Font = Theme.F9;
         hideOverlayBtn.Location = new Point(256, 52);
-        hideOverlayBtn.Click += delegate { SetHideMethod(true); };
+        hideOverlayBtn.Click += delegate
+        {
+            if (cfg.TopologyMode == 0)
+            {
+                SetTopology(1);
+                ctx.Toast("布局已调整", "遮罩层需要物理屏保持输出，已切换为扩展布局");
+            }
+            SetHideMethod(true);
+        };
         cardB.Controls.Add(hideOverlayBtn);
 
         // 两种遮蔽方式参数面板互斥复用同一块空间

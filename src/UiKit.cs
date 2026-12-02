@@ -528,6 +528,7 @@ public class HotkeyDialog : Form
         ShowInTaskbar = false;
         DoubleBuffered = true;
         KeyPreview = true;
+        ImeMode = ImeMode.Disable; // 中文输入法会把按键拦成 ProcessKey
 
         Label title = UiKit.MakeLabel("录制备用热键", Theme.F105, Theme.Text);
         title.BackColor = Theme.Bg;
@@ -572,6 +573,7 @@ public class HotkeyDialog : Form
         Keys key = keyData & Keys.KeyCode;
         if (key == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
         if (key == Keys.Enter) { Ok(); return true; }
+        if (key == Keys.ProcessKey) return true; // 输入法拦截事件，忽略
         if (key == Keys.ControlKey || key == Keys.ShiftKey || key == Keys.Menu
             || key == Keys.LWin || key == Keys.RWin) return true;
 
@@ -629,6 +631,7 @@ public class KeyCaptureDialog : Form
         ShowInTaskbar = false;
         DoubleBuffered = true;
         KeyPreview = true;
+        ImeMode = ImeMode.Disable; // 中文输入法会把按键拦成 ProcessKey
 
         Label title = UiKit.MakeLabel("录制解锁键", Theme.F105, Theme.Text);
         title.BackColor = Theme.Bg;
@@ -683,6 +686,7 @@ public class KeyCaptureDialog : Form
         Keys key = keyData & Keys.KeyCode;
         if (key == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
         if (key == Keys.Enter) { Ok(); return true; }
+        if (key == Keys.ProcessKey) return true; // 输入法拦截事件，忽略
         if (!UnlockKeyDef.IsValid(key)) return true;
         captured = key;
         has = true;

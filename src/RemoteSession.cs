@@ -167,7 +167,7 @@ public class RemoteSession
                 return false;
             }
 
-            bool exclusive = c.TopologyMode == 0;
+            bool exclusive = c.TopologyMode == 0 && !c.OverlayEnabled;
 
             if (c.DdcOffPhysical && exclusive && ddcHandles.Count == 0)
             {

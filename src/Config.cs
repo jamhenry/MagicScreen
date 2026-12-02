@@ -227,6 +227,8 @@ public class Config
         if (Refresh < 24) Refresh = 24;
         if (Refresh > 240) Refresh = 240;
         if (TopologyMode < 0 || TopologyMode > 1) TopologyMode = 0;
+        // 遮罩层需要物理屏保持输出（扩展布局）；独占布局下物理输出已断开，遮罩无意义
+        if (OverlayEnabled) TopologyMode = 1;
         if (OverlayMode < 0 || OverlayMode > 1) OverlayMode = 0;
         OverlayColor = NormalizeColor(OverlayColor);
         OverlayImage = OverlayImage == null ? "" : Path.GetFileName(OverlayImage.Trim());
@@ -336,6 +338,7 @@ public class HotkeyDef
                 if (!Enum.TryParse<Keys>(p, true, out k)) return false;
                 if (k == Keys.None || k == Keys.ShiftKey || k == Keys.ControlKey
                     || k == Keys.Menu || k == Keys.LWin || k == Keys.RWin) return false;
+                if (k == Keys.ProcessKey) return false; // IME 拦截键
                 key = k;
             }
         }
@@ -398,6 +401,7 @@ public static class UnlockKeyDef
         if (k == Keys.ShiftKey || k == Keys.ControlKey || k == Keys.Menu
             || k == Keys.LWin || k == Keys.RWin) return false;
         if (k == Keys.Escape || k == Keys.Enter) return false;
+        if (k == Keys.ProcessKey) return false; // 输入法（IME）拦截键，不代表真实按键
         return true;
     }
 

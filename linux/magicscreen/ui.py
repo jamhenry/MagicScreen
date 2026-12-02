@@ -197,6 +197,7 @@ class MainWindow(Gtk.Window):
         self.radio_exclusive = Gtk.RadioButton.new_with_label_from_widget(
             self.radio_extend, "独占虚拟屏（实验）"
         )
+        self.radio_exclusive.connect("clicked", self._on_exclusive_clicked)
         box.pack_start(self.radio_extend, False, False, 0)
         box.pack_start(
             self._label(
@@ -247,6 +248,7 @@ class MainWindow(Gtk.Window):
             self.hide_ddc_radio, "遮罩层"
         )
         self.hide_ddc_radio.connect("toggled", self._on_hide_method_toggled)
+        self.hide_overlay_radio.connect("clicked", self._on_hide_overlay_clicked)
         row.pack_start(self.hide_ddc_radio, False, False, 6)
         row.pack_start(self.hide_overlay_radio, False, False, 6)
         box.pack_start(row, False, False, 0)
@@ -505,6 +507,16 @@ class MainWindow(Gtk.Window):
             self.hotkey_btn.set_label(value)
 
     # ---- 遮罩层 ----
+    def _on_exclusive_clicked(self, *_):
+        if self.hide_overlay_radio.get_active():
+            self.hide_ddc_radio.set_active(True)
+            self.show_toast("独占布局会断开物理屏，遮蔽方式已改为 DDC 熄屏")
+
+    def _on_hide_overlay_clicked(self, *_):
+        if self.radio_exclusive.get_active():
+            self.radio_extend.set_active(True)
+            self.show_toast("遮罩层需要物理屏保持输出，已切换为扩展布局")
+
     def _on_hide_method_toggled(self, *_):
         self._update_hide_panels()
 

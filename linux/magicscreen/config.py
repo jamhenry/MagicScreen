@@ -207,6 +207,9 @@ class Config:
 
     def clamp(self):
         self.topology_mode = 0 if self.topology_mode == 0 else 1
+        # 遮罩层需要物理屏保持输出（扩展布局）；独占布局下物理输出已断开，遮罩无意义
+        if self.overlay_enabled:
+            self.topology_mode = 1
         self.ddc_off_value = 5 if self.ddc_off_value == 5 else 4
         if not (5 <= self.sustain_interval_sec <= 600):
             self.sustain_interval_sec = 30
