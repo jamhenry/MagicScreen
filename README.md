@@ -11,6 +11,9 @@ Windows 切换到一块 **Parsec 虚拟显示器**（自定义分辨率/刷新�
 └─────────────┘                        └──────────────────┘
 ```
 
+> **平台支持**：Windows 10/11 为主版本（本文档）；Linux（X11）实验版位于
+> [`linux/`](linux/README.md)，提供 deb/tar.gz 安装包与 GitHub Actions 自动构建。
+
 ## 功能
 
 - **虚拟屏**：基于 Parsec VDD（WHQL IddCx 驱动，设置中可一键下载安装），支持 5 组自定义分辨率预设（如 2560x1440@165）
@@ -24,13 +27,13 @@ Windows 切换到一块 **Parsec 虚拟显示器**（自定义分辨率/刷新�
   - 崩溃兜底：进程异常退出后，下次启动自动还原显示拓扑并唤醒屏幕
 - **托盘常驻**：开机自启、启动时最小化到托盘
 
-## 环境要求
+## 环境要求（Windows）
 
 - Windows 10 1903+ / Windows 11（需要 IddCx 1.4+）
 - 已安装 [Parsec 虚拟显示器驱动](https://github.com/nomi-san/parsec-vdd)（设置界面可一键下载安装，需管理员授权）
 - 显示器支持 DDC/CI（仅"DDC 关背光"功能需要；独占模式不依赖）
 
-## 安装
+## 安装（Windows）
 
 - **安装包**：双击 `MagicScreen-Setup-x.x.x.exe`，按用户安装到 `%LOCALAPPDATA%\Programs\MagicScreen`，
   无需管理员权限；开始菜单会出现"MagicScreen 魔屏"快捷方式，可通过"卸载 MagicScreen 魔屏"完整卸载。
@@ -78,6 +81,16 @@ build.bat
 
 产出 `MagicScreen.exe`（WinForms + P/Invoke，无第三方依赖）。
 
+Linux 版（Python 3 + GTK3 + xrandr/ddcutil）：
+
+```bash
+cd linux
+python3 -m unittest discover -s tests -v
+bash packaging/build-deb.sh     # 产出 packaging/out/*.deb 与 tar.gz
+```
+
+CI：`.github/workflows/linux-build.yml`（ubuntu-22.04：编译检查 + 单测 + 打包并上传构件）。
+
 ## 目录结构
 
 ```
@@ -95,6 +108,13 @@ src/
   Ddc.cs           DDC/CI 电源控制与系统唤醒
   Log.cs           日志
   app.manifest / app.ico  应用清单与图标
+linux/               Linux 实验版（仅 X11）
+  magicscreen/       核心包：会话状态机 / xrandr / ddcutil / 按键 / GTK 界面 / 托盘
+  packaging/         deb 与 tar.gz 打包
+  setup/install.sh   安装脚本（系统级 / --user / --vkms）
+  tests/             单元测试（配置、xrandr、ddc 解析等）
+  README.md          Linux 版说明
+.github/workflows/   Linux CI（编译 + 测试 + 打包）
 ```
 
 ## 许可证

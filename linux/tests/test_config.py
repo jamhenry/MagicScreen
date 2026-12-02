@@ -1,0 +1,143 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from magicscreen import config as cfgmod
+
+
+class UnlockKeyTests(unittest.TestCase):
+    def test_letters_normalized_upper(self):
+        self.assertEqual(cfgmod.normalize_unlock_key("z"), "Z")
+        self.assertEqual(cfgmod.normalize_unlock_key("Q"), "Q")
+
+    def test_digits(self):
+        self.assertEqual(cfgmod.normalize_unlock_key("5"), "5")
+
+    def test_function_keys(self):
+        self.assertEqual(cfgmod.normalize_unlock_key("f8"), "F8")
+        self.assertEqual(cfgmod.normalize_unlock_key("F24"), "F24")
+        self.assertIsNone(cfgmod.normalize_unlock_key("F25"))
+        self.assertIsNone(cfgmod.normalize_unlock_key("F0"))
+
+    def test_space(self):
+        self.assertEqual(cfgmod.normalize_unlock_key("space"), "space")
+        self.assertEqual(cfgmod.normalize_unlock_key("SPACE"), "space")
+
+    def test_reject(self):
+        self.assertIsNone(cfgmod.normalize_unlock_key("Escape"))
+        self.assertIsNone(cfgmod.normalize_unlock_key("Return"))
+        self.assertIsNone(cfgmod.normalize_unlock_key(""))
+        self.assertIsNone(cfgmod.normalize_unlock_key("zz"))
+        self.assertIsNone(cfgmod.normalize_unlock_key("\u4e2d"))
+
+
+class HotkeyTests(unittest.TestCase):
+    def test_parse_basic(self):
+        mods, key = cfgmod.parse_hotkey("Ctrl+Alt+Shift+F12")
+        self.assertEqual(mods, {"Ctrl", "Alt", "Shift"})
+        self.assertEqual(key, "F12")
+
+    def test_canonical_order(self):
+        mods, key = cfgmod.parse_hotkey("shift+ctrl+alt+f12")
+        self.assertEqual(cfgmod.hotkey_name(mods, key), "Ctrl+Alt+Shift+F12")
+
+    def test_win_alias(self):
+        mods, key = cfgmod.parse_hotkey("Super+Alt+Q")
+        self.assertIn("Win", mods)
+        self.assertEqual(key, "Q")
+
+    def test_reject_no_modifier(self):
+        self.assertIsNone(cfgmod.parse_hotkey("F12"))
+        self.assertIsNone(cfgmod.parse_hotkey(""))
+
+    def test_reject_two_keys(self):
+        self.assertIsNone(cfgmod.parse_hotkey("Ctrl+Z+Q"))
+
+
+class ConfigFileTests(unittest.TestCase):
+    def test_defaults(self):
+        c = cfgmod.Config()
+        self.assertEqual(c.topology_mode, 1)
+        self.assertTrue(c.ddc_off_physical)
+        self.assertEqual(c.ddc_off_value, 4)
+        self.assertEqual(c.unlock_key, "Z")
+        self.assertEqual(c.required_presses, 5)
+        self.assertEqual(c.hotkey, "Ctrl+Alt+Shift+F12")
+        self.assertEqual((c.virtual_width, c.virtual_height), (1920, 1080))
+
+    def test_load_windows_style(self):
+        text = "\n".join(
+            [
+                "# comment",
+                "TopologyMode=0",
+                "DdcOffPhysical=1",
+                "DdcOffValue=5",
+                "UnlockKey=f9",
+                "RequiredPresses=3",
+                "MaxGapMs=1500",
+                "Hotkey=ctrl+alt+q",
+                "UnknownKey=whatever",
+            ]
+        )
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".ini", delete=False, encoding="utf-8"
+        ) as f:
+            f.write(text)
+            path = f.name
+        try:
+            c = cfgmod.Config().load(path)
+            self.assertEqual(c.topology_mode, 0)
+            self.assertTrue(c.ddc_off_physical)
+            self.assertEqual(c.ddc_off_value, 5)
+            self.assertEqual(c.unlock_key, "F9")
+            self.assertEqual(c.required_presses, 3)
+            self.assertEqual(c.max_gap_ms, 1500)
+            self.assertEqual(c.hotkey, "Ctrl+Alt+Q")
+        finally:
+            os.unlink(path)
+
+    def test_invalid_values_clamped(self):
+        c = cfgmod.Config()
+        c.topology_mode = 7
+        c.ddc_off_value = 9
+        c.unlock_key = "D5"
+        c.required_presses = 99
+        c.max_gap_ms = 50
+        c.hotkey = "broken"
+        c.virtual_width = 1
+        c.virtual_refresh = 999
+        c.clamp()
+        self.assertEqual(c.topology_mode, 1)
+        self.assertEqual(c.ddc_off_value, 4)
+        self.assertEqual(c.unlock_key, "Z")
+        self.assertEqual(c.required_presses, 5)
+        self.assertEqual(c.max_gap_ms, 2000)
+        self.assertEqual(c.hotkey, cfgmod.DEFAULT_HOTKEY)
+        self.assertEqual(c.virtual_width, 1920)
+        self.assertEqual(c.virtual_refresh, 60)
+
+    def test_save_load_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "magicscreen.ini")
+            c = cfgmod.Config()
+            c.topology_mode = 0
+            c.virtual_width, c.virtual_height = 2560, 1440
+            c.unlock_key = "F8"
+            c.required_presses = 4
+            c.max_gap_ms = 3000
+            c.ddc_off_value = 5
+            c.save(path)
+            c2 = cfgmod.Config().load(path)
+            self.assertEqual(c2.topology_mode, 0)
+            self.assertEqual((c2.virtual_width, c2.virtual_height), (2560, 1440))
+            self.assertEqual(c2.unlock_key, "F8")
+            self.assertEqual(c2.required_presses, 4)
+            self.assertEqual(c2.max_gap_ms, 3000)
+            self.assertEqual(c2.ddc_off_value, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

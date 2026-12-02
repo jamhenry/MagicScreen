@@ -1,0 +1,35 @@
+name: Linux build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "linux/**"
+      - ".github/workflows/linux-build.yml"
+  pull_request:
+    paths:
+      - "linux/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 语法检查与单元测试
+        run: |
+          cd linux
+          python3 -m compileall -q magicscreen
+          python3 -m unittest discover -s tests -v
+
+      - name: 构建 deb 与 tar.gz
+        run: bash linux/packaging/build-deb.sh
+
+      - name: 上传构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: magicscreen-linux
+          path: |
+            linux/packaging/out/*.deb
+            linux/packaging/out/*.tar.gz

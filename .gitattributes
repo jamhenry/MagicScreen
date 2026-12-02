@@ -1,0 +1,5 @@
+* text=auto
+linux/** text eol=lf
+.github/** text eol=lf
+*.iss text eol=crlf
+*.bat text eol=crlf

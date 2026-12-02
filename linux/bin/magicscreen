@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 开发运行：linux/bin/magicscreen [参数]
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m magicscreen "$@"

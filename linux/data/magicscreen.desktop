@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MagicScreen 魔屏
+GenericName=Remote Privacy Screen
+Comment=远程控制时熄屏防窥：连按解锁键解除
+Exec=magicscreen
+Icon=magicscreen
+Terminal=false
+Categories=Utility;Security;
+Keywords=privacy;screen;remote;ddc;
+StartupWMClass=magicscreen
