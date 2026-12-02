@@ -12,6 +12,7 @@ using System.Windows.Forms;
 public class ResEntry
 {
     public int W, H;
+    public string Rates = "";
     public ResEntry(int w, int h) { W = w; H = h; }
     public override string ToString() { return W + " × " + H; }
 }
@@ -816,7 +817,9 @@ public class MainForm : Form
                 string k = m.W + "x" + m.H;
                 if (seen.Contains(k)) continue;
                 seen.Add(k);
-                resCombo.Items.Add(new ResEntry(m.W, m.H));
+                ResEntry e = new ResEntry(m.W, m.H);
+                e.Rates = RatesText(m.W, m.H);
+                resCombo.Items.Add(e);
             }
             foreach (string p in cfg.CustomPresets)
             {
@@ -825,18 +828,40 @@ public class MainForm : Form
                 string k = w + "x" + h;
                 if (seen.Contains(k)) continue;
                 seen.Add(k);
-                resCombo.Items.Add(new ResEntry(w, h));
+                ResEntry e = new ResEntry(w, h);
+                e.Rates = RatesText(w, h);
+                resCombo.Items.Add(e);
             }
             int idx = FindResIndex(cfg.ResWidth, cfg.ResHeight);
             if (idx < 0)
             {
-                resCombo.Items.Add(new ResEntry(cfg.ResWidth, cfg.ResHeight));
+                ResEntry e = new ResEntry(cfg.ResWidth, cfg.ResHeight);
+                e.Rates = RatesText(cfg.ResWidth, cfg.ResHeight);
+                resCombo.Items.Add(e);
                 idx = resCombo.Items.Count - 1;
             }
             resCombo.SelectedIndex = idx;
         }
         finally { loading = false; }
         RefreshRateList();
+    }
+
+    // 分辨率下拉项后缀：该尺寸支持的全部刷新率（内置 + 自定义预设）
+    string RatesText(int w, int h)
+    {
+        List<int> rates = new List<int>();
+        if (ModeDb.IsBuiltin(w, h))
+            foreach (int r in ModeDb.RefreshRatesOf(w, h))
+                if (!rates.Contains(r)) rates.Add(r);
+        foreach (string p in cfg.CustomPresets)
+        {
+            int pw, ph, phz;
+            if (Config.ParsePreset(p, out pw, out ph, out phz) && pw == w && ph == h)
+                if (!rates.Contains(phz)) rates.Add(phz);
+        }
+        rates.Sort();
+        if (rates.Count == 0) return "";
+        return string.Join("/", rates.ConvertAll(x => x.ToString()).ToArray()) + "Hz";
     }
 
     int FindResIndex(int w, int h)

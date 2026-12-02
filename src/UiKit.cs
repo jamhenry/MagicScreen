@@ -25,6 +25,7 @@ public static class Theme
     public static readonly Color Red       = Color.FromArgb(239, 68, 68);
     public static readonly Color Yellow    = Color.FromArgb(245, 158, 11);
 
+    public static readonly Font F75  = new Font("Microsoft YaHei UI", 7.5f);
     public static readonly Font F9   = new Font("Microsoft YaHei UI", 9f);
     public static readonly Font F95  = new Font("Microsoft YaHei UI", 9.5f);
     public static readonly Font F10  = new Font("Microsoft YaHei UI", 10f);
@@ -157,9 +158,24 @@ public class DarkCombo : Control
             using (SolidBrush b = new SolidBrush(sel ? Theme.AccentDim : Theme.Control))
                 de.Graphics.FillRectangle(b, de.Bounds);
             object item = ((ListBox)s).Items[de.Index];
-            using (SolidBrush f = new SolidBrush(Theme.Text))
-                de.Graphics.DrawString(item == null ? "" : item.ToString(), de.Font, f,
-                    de.Bounds.X + 8, de.Bounds.Y + 4);
+            string text = item == null ? "" : item.ToString();
+            ResEntry re = item as ResEntry;
+            if (re != null && !string.IsNullOrEmpty(re.Rates))
+            {
+                // 分辨率 + 小号字体刷新率后缀，如 "1920 × 1080   24/30/60/144/240Hz"
+                TextRenderer.DrawText(de.Graphics, text, de.Font,
+                    new Point(de.Bounds.X + 8, de.Bounds.Y + 4), Theme.Text);
+                Size main = TextRenderer.MeasureText(de.Graphics, text, de.Font);
+                TextRenderer.DrawText(de.Graphics, re.Rates, Theme.F75,
+                    new Point(de.Bounds.X + 8 + main.Width + 12,
+                        de.Bounds.Y + 4 + de.Font.Height - Theme.F75.Height),
+                    Theme.SubText);
+            }
+            else
+            {
+                using (SolidBrush f = new SolidBrush(Theme.Text))
+                    de.Graphics.DrawString(text, de.Font, f, de.Bounds.X + 8, de.Bounds.Y + 4);
+            }
         };
         lb.Click += delegate
         {
