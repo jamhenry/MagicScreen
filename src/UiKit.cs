@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Windows.Forms;
 
 public static class Theme
@@ -409,6 +410,86 @@ public class Card : Panel
             TextRenderer.DrawText(g, Subtitle, Theme.F9,
                 new Point((int)(20 * k), (int)(38 * k)), Theme.SubText);
         base.OnPaint(e);
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  遮罩预览（小窗：纯色填充或图片拉伸，与遮罩层实际效果一致）
+// ---------------------------------------------------------------------------
+public class MaskPreview : Control
+{
+    public int Mode;                 // 0=纯色 1=图片
+    public Color Fill = Color.Black;
+    public string ImageFile = "";
+
+    Image img;
+    string loadedFile = "\0";
+
+    public MaskPreview()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.Card;
+    }
+
+    public void SetState(int mode, Color fill, string file)
+    {
+        Mode = mode;
+        Fill = fill;
+        ImageFile = file ?? "";
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (Mode == 1) EnsureImage();
+        Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (GraphicsPath p = UiKit.RoundedPath(rect, 6))
+        {
+            using (SolidBrush b = new SolidBrush(Fill)) g.FillPath(b, p);
+            if (Mode == 1)
+            {
+                g.SetClip(p);
+                if (img != null)
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(img, rect);
+                }
+                else
+                {
+                    TextRenderer.DrawText(g, "未选择图片", Theme.F9, rect, Theme.SubText,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
+                g.ResetClip();
+            }
+            using (Pen pen = new Pen(Theme.Border, 1)) g.DrawPath(pen, p);
+        }
+        base.OnPaint(e);
+    }
+
+    void EnsureImage()
+    {
+        string file = ImageFile;
+        if (file == loadedFile) return;
+        loadedFile = file;
+        if (img != null) { img.Dispose(); img = null; }
+        if (file.Length == 0) return;
+        try
+        {
+            string path = Path.Combine(Config.DirPath, file);
+            if (!File.Exists(path)) return;
+            using (Image src = Image.FromFile(path))
+                img = new Bitmap(src);
+        }
+        catch { img = null; }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && img != null) { img.Dispose(); img = null; }
+        base.Dispose(disposing);
     }
 }
 

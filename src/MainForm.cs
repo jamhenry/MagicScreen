@@ -36,11 +36,10 @@ public class MainForm : Form
     DarkCombo resCombo;
     DarkCombo rateCombo;
     DarkCombo pressCombo;
-    Card cardA;
     Card cardB;
     Label schemeLabel;
-    int effectYMask = 214;
-    int effectYPhys = 124;
+    Panel physPanel;
+    MaskPreview preview;
     FlatButton addResBtn;
     FlatButton schemePhysBtn;
     FlatButton schemeMaskBtn;
@@ -55,7 +54,7 @@ public class MainForm : Form
     Label colorHex;
     Label overlayImageName;
     Label schemeHint;
-    Label effectHint;
+    Label maskHint;
     FlatButton unlockKeyBtn;
     FlatButton hotkeyBtn;
     ToggleSwitch toggleStartMin;
@@ -191,39 +190,11 @@ public class MainForm : Form
     // ------------------------------------------------------------------
     void BuildLeftColumn()
     {
-        cardA = new Card();
-        cardA.Title = "虚拟屏";
-        cardA.Subtitle = "远端看到的显示器和分辨率（仅“断开物理屏”方案使用）";
-        cardA.Location = new Point(24, 64);
-        cardA.Size = new Size(434, 240);
-        Controls.Add(cardA);
-
-        AddLabel(cardA, "分辨率", 20, 80, Theme.F9, Theme.SubText);
-        resCombo = UiKit.MakeCombo(230);
-        resCombo.Location = new Point(118, 74);
-        resCombo.SelectedIndexChanged += OnResolutionChanged;
-        cardA.Controls.Add(resCombo);
-
-        AddLabel(cardA, "刷新率", 20, 124, Theme.F9, Theme.SubText);
-        rateCombo = UiKit.MakeCombo(230);
-        rateCombo.Location = new Point(118, 118);
-        rateCombo.SelectedIndexChanged += OnRateChanged;
-        cardA.Controls.Add(rateCombo);
-
-        addResBtn = new FlatButton();
-        addResBtn.Text = "添加自定义分辨率…";
-        addResBtn.Ghost = true;
-        addResBtn.Size = new Size(180, 32);
-        addResBtn.Location = new Point(20, 158);
-        addResBtn.Font = Theme.F9;
-        addResBtn.Click += delegate { OnAddCustomResolution(); };
-        cardA.Controls.Add(addResBtn);
-
         cardB = new Card();
         cardB.Title = "本地屏幕";
         cardB.Subtitle = "物理显示器的处理方式，远端画面不受影响";
-        cardB.Location = new Point(24, 320);
-        cardB.Size = new Size(434, 252);
+        cardB.Location = new Point(24, 64);
+        cardB.Size = new Size(434, 348);
         Controls.Add(cardB);
 
         schemeLabel = new Label();
@@ -234,6 +205,7 @@ public class MainForm : Form
         schemeLabel.AutoSize = true;
         schemeLabel.Location = new Point(20, 58);
         cardB.Controls.Add(schemeLabel);
+
         schemePhysBtn = new FlatButton();
         schemePhysBtn.Text = "断开物理屏";
         schemePhysBtn.Size = new Size(140, 36);
@@ -257,32 +229,60 @@ public class MainForm : Form
         schemeHint.Location = new Point(20, 96);
         cardB.Controls.Add(schemeHint);
 
-        // 遮罩层专属选项（仅遮罩方案显示）
+        // ── 断开物理屏专属：远端看到的虚拟屏分辨率 ─────────────
+        physPanel = new Panel();
+        physPanel.BackColor = Theme.Card;
+        physPanel.Location = new Point(0, 120);
+        physPanel.Size = new Size(434, 122);
+        cardB.Controls.Add(physPanel);
+
+        AddLabel(physPanel, "分辨率", 20, 6, Theme.F9, Theme.SubText);
+        resCombo = UiKit.MakeCombo(230);
+        resCombo.Location = new Point(118, 0);
+        resCombo.SelectedIndexChanged += OnResolutionChanged;
+        physPanel.Controls.Add(resCombo);
+
+        AddLabel(physPanel, "刷新率", 20, 50, Theme.F9, Theme.SubText);
+        rateCombo = UiKit.MakeCombo(230);
+        rateCombo.Location = new Point(118, 44);
+        rateCombo.SelectedIndexChanged += OnRateChanged;
+        physPanel.Controls.Add(rateCombo);
+
+        addResBtn = new FlatButton();
+        addResBtn.Text = "添加自定义分辨率…";
+        addResBtn.Ghost = true;
+        addResBtn.Size = new Size(180, 32);
+        addResBtn.Location = new Point(20, 84);
+        addResBtn.Font = Theme.F9;
+        addResBtn.Click += delegate { OnAddCustomResolution(); };
+        physPanel.Controls.Add(addResBtn);
+
+        // ── 遮罩层专属：遮罩内容 + 预览 ─────────────────────────
         maskPanel = new Panel();
         maskPanel.BackColor = Theme.Card;
         maskPanel.Location = new Point(0, 120);
-        maskPanel.Size = new Size(434, 88);
+        maskPanel.Size = new Size(434, 208);
         cardB.Controls.Add(maskPanel);
 
-        AddLabel(maskPanel, "遮罩内容", 20, 12, Theme.F9, Theme.SubText);
+        AddLabel(maskPanel, "遮罩内容", 20, 6, Theme.F9, Theme.SubText);
         maskColorBtn = new FlatButton();
         maskColorBtn.Text = "纯色";
         maskColorBtn.Size = new Size(96, 32);
-        maskColorBtn.Location = new Point(118, 6);
+        maskColorBtn.Location = new Point(118, 0);
         maskColorBtn.Click += delegate { SetMaskStyle(0); };
         maskPanel.Controls.Add(maskColorBtn);
 
         maskImageBtn = new FlatButton();
         maskImageBtn.Text = "自定义图片";
         maskImageBtn.Size = new Size(124, 32);
-        maskImageBtn.Location = new Point(224, 6);
+        maskImageBtn.Location = new Point(224, 0);
         maskImageBtn.Click += delegate { SetMaskStyle(1); };
         maskPanel.Controls.Add(maskImageBtn);
 
         // 纯色子行
         solidPanel = new Panel();
         solidPanel.BackColor = Theme.Card;
-        solidPanel.Location = new Point(0, 44);
+        solidPanel.Location = new Point(0, 38);
         solidPanel.Size = new Size(434, 40);
         maskPanel.Controls.Add(solidPanel);
 
@@ -312,7 +312,7 @@ public class MainForm : Form
         // 图片子行
         overlayPanel = new Panel();
         overlayPanel.BackColor = Theme.Card;
-        overlayPanel.Location = new Point(0, 44);
+        overlayPanel.Location = new Point(0, 38);
         overlayPanel.Size = new Size(434, 40);
         maskPanel.Controls.Add(overlayPanel);
 
@@ -349,14 +349,21 @@ public class MainForm : Form
         };
         overlayPanel.Controls.Add(overlayClearBtn);
 
-        effectHint = new Label();
-        effectHint.Font = Theme.F9;
-        effectHint.ForeColor = Theme.SubText;
-        effectHint.BackColor = Theme.Card;
-        effectHint.AutoSize = false;
-        effectHint.Size = new Size(394, 32);
-        effectHint.Location = new Point(20, 214);
-        cardB.Controls.Add(effectHint);
+        // 预览（本地屏幕实际被遮盖的样子）
+        AddLabel(maskPanel, "预览", 20, 121, Theme.F9, Theme.SubText);
+        preview = new MaskPreview();
+        preview.Location = new Point(118, 84);
+        preview.Size = new Size(160, 90);
+        maskPanel.Controls.Add(preview);
+
+        maskHint = new Label();
+        maskHint.Font = Theme.F9;
+        maskHint.ForeColor = Theme.SubText;
+        maskHint.BackColor = Theme.Card;
+        maskHint.AutoSize = false;
+        maskHint.Size = new Size(394, 22);
+        maskHint.Location = new Point(20, 182);
+        maskPanel.Controls.Add(maskHint);
     }
 
     // ------------------------------------------------------------------
@@ -554,12 +561,12 @@ public class MainForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        ApplyCardBLayout();
+        LayoutCardB();
     }
 
     // 卡片子标题由 Card 自己绘制（y=38*k 处），内容行必须按实测文字高度从子标题下方
     // 排起，任何 DPI/字体渲染差异下都不会与子标题重叠。
-    void ApplyCardBLayout()
+    void LayoutCardB()
     {
         float k = DeviceDpi / 96f;
         int subBottom = (int)(38 * k) + TextRenderer.MeasureText(cardB.Subtitle, Theme.F9).Height;
@@ -573,14 +580,12 @@ public class MainForm : Form
         int hintY = rowY + schemePhysBtn.Height + (int)(8 * k);
         schemeHint.Location = new Point(schemeHint.Left, hintY);
 
-        int maskY = hintY + schemeHint.Height + (int)(2 * k);
-        maskPanel.Location = new Point(maskPanel.Left, maskY);
+        int panelY = hintY + schemeHint.Height + (int)(6 * k);
+        physPanel.Top = panelY;
+        maskPanel.Top = panelY;
 
-        effectYPhys = hintY + schemeHint.Height + (int)(6 * k);
-        effectYMask = maskY + maskPanel.Height + (int)(6 * k);
-        UpdateEffectState();
-
-        int height = effectYMask + effectHint.Height + (int)(6 * k);
+        Panel active = cfg.TopologyMode == 1 ? maskPanel : physPanel;
+        int height = panelY + active.Height + (int)(6 * k);
         if (cardB.Height != height) cardB.Height = height;
     }
 
@@ -626,23 +631,14 @@ public class MainForm : Form
         schemeMaskBtn.Selected = cfg.TopologyMode == 1;
         schemePhysBtn.Invalidate();
         schemeMaskBtn.Invalidate();
-        maskPanel.Visible = cfg.TopologyMode == 1;
-        schemeHint.Text = cfg.TopologyMode == 1
+
+        bool mask = cfg.TopologyMode == 1;
+        physPanel.Visible = !mask;
+        maskPanel.Visible = mask;
+        schemeHint.Text = mask
             ? "只盖住本地屏幕；远端照常看到并操作遮罩下的桌面。"
             : "独占拓扑：物理屏完全断开，只保留虚拟屏。";
-
-        // 遮罩方案不插虚拟屏，分辨率设置不适用
-        bool mask = cfg.TopologyMode == 1;
-        resCombo.Enabled = !mask;
-        rateCombo.Enabled = !mask;
-        addResBtn.Enabled = !mask;
-        resCombo.Invalidate();
-        rateCombo.Invalidate();
-        addResBtn.Invalidate();
-        cardA.Subtitle = mask
-            ? "遮罩方案不改分辨率：远端看到的就是本机真实桌面"
-            : "远端看到的显示器和分辨率（仅“断开物理屏”方案使用）";
-        cardA.Invalidate();
+        LayoutCardB();
         UpdateEffectState();
     }
 
@@ -663,16 +659,13 @@ public class MainForm : Form
         colorSwatch.BackColor = ParseOverlayColor(cfg.OverlayColor);
         colorHex.Text = Config.NormalizeColor(cfg.OverlayColor);
         overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
-        bool mask = cfg.TopologyMode == 1;
-        effectHint.Location = new Point(20, mask ? effectYMask : effectYPhys);
-        if (!mask)
-            effectHint.Text = "物理显示器完全断开（无信号待机），远端只看到虚拟屏。";
-        else if (cfg.OverlayMode == 0)
-            effectHint.Text = "纯色盖住本地屏幕；远端照常看到桌面，遮罩对屏幕捕获不可见。";
-        else if (string.IsNullOrEmpty(cfg.OverlayImage))
-            effectHint.Text = "尚未选择图片，开启时将回退为纯色遮罩。";
+        if (cfg.OverlayMode == 1 && !string.IsNullOrEmpty(cfg.OverlayImage))
+            maskHint.Text = "图片盖住本地屏幕；远端仍看到并可操作遮罩下的桌面。";
+        else if (cfg.OverlayMode == 1)
+            maskHint.Text = "尚未选择图片，开启时将回退为纯色遮罩。";
         else
-            effectHint.Text = "图片盖住本地屏幕；远端仍看到并可操作遮罩下的桌面。";
+            maskHint.Text = "纯色盖住本地屏幕；远端照常看到桌面，遮罩对屏幕捕获不可见。";
+        preview.SetState(cfg.OverlayMode, ParseOverlayColor(cfg.OverlayColor), cfg.OverlayImage);
     }
 
     Color ParseOverlayColor(string s)
