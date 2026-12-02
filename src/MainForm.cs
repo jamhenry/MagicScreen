@@ -65,6 +65,10 @@ public class MainForm : Form
         ctx = context;
         cfg = config;
 
+        // 高 DPI 下整体布局随系统缩放放大（字体按磅值本来就物理放大）
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+
         Text = "MagicScreen";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;

@@ -139,10 +139,11 @@ public class DarkCombo : Control
         lb.BackColor = Theme.Control;
         lb.ForeColor = Theme.Text;
         lb.Font = Font;
-        lb.ItemHeight = 26;
+        int itemH = Font.Height + 8;
+        lb.ItemHeight = itemH;
         lb.IntegralHeight = false;
         lb.DrawMode = DrawMode.OwnerDrawFixed;
-        int listHeight = Math.Min(300, Math.Max(28, items.Count * 26 + 2));
+        int listHeight = Math.Min(300, Math.Max(itemH + 2, items.Count * itemH + 2));
         lb.Width = Width;
         lb.Height = listHeight;
         for (int i = 0; i < items.Count; i++) lb.Items.Add(items[i]);
@@ -401,10 +402,13 @@ public class Card : Panel
             using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
             using (Pen pen = new Pen(Theme.Border, 1)) g.DrawPath(pen, p);
         }
+        float k = DeviceDpi / 96f;
         if (Title.Length > 0)
-            TextRenderer.DrawText(g, Title, Theme.F105, new Point(20, 16), Theme.Text);
+            TextRenderer.DrawText(g, Title, Theme.F105,
+                new Point((int)(20 * k), (int)(16 * k)), Theme.Text);
         if (Subtitle.Length > 0)
-            TextRenderer.DrawText(g, Subtitle, Theme.F9, new Point(20, 38), Theme.SubText);
+            TextRenderer.DrawText(g, Subtitle, Theme.F9,
+                new Point((int)(20 * k), (int)(38 * k)), Theme.SubText);
         base.OnPaint(e);
     }
 }
@@ -419,6 +423,8 @@ public class CustomResDialog : Form
 
     public CustomResDialog(int initW, int initH, int initHz)
     {
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "自定义分辨率";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
@@ -520,6 +526,8 @@ public class HotkeyDialog : Form
 
     public HotkeyDialog(string current)
     {
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "录制热键";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
@@ -623,6 +631,8 @@ public class KeyCaptureDialog : Form
 
     public KeyCaptureDialog(string current)
     {
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "录制解锁键";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
