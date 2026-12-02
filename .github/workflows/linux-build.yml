@@ -6,6 +6,8 @@ on:
     paths:
       - "linux/**"
       - ".github/workflows/linux-build.yml"
+    tags:
+      - "linux-v*"
   pull_request:
     paths:
       - "linux/**"
@@ -14,6 +16,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -33,3 +37,20 @@ jobs:
           path: |
             linux/packaging/out/*.deb
             linux/packaging/out/*.tar.gz
+
+      - name: 创建预发布（仅 tag linux-v*）
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "MagicScreen 魔屏 Linux ${TAG#linux-v}（实验）" \
+            --prerelease \
+            --notes-file linux/RELEASE_NOTES.md \
+            linux/packaging/out/*.deb \
+            linux/packaging/out/*.tar.gz \
+          || gh release upload "$TAG" \
+            linux/packaging/out/*.deb \
+            linux/packaging/out/*.tar.gz --clobber
