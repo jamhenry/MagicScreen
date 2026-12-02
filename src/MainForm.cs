@@ -104,7 +104,7 @@ public class MainForm : Form
         Controls.Add(title);
 
         Label sub = new Label();
-        sub.Text = "远程隐私屏 · 断开物理屏或遮罩 · 远端虚拟显示器";
+        sub.Text = "远程隐私屏 · 断开物理屏 / 本地遮罩 · 远端画面不受影响";
         sub.Font = Theme.F9;
         sub.ForeColor = Theme.SubText;
         sub.BackColor = Theme.Bg;
@@ -183,7 +183,7 @@ public class MainForm : Form
     {
         Card cardA = new Card();
         cardA.Title = "虚拟屏";
-        cardA.Subtitle = "远端看到的显示器和分辨率（Parsec VDD 驱动）";
+        cardA.Subtitle = "远端看到的显示器和分辨率（仅“断开物理屏”方案使用）";
         cardA.Location = new Point(24, 64);
         cardA.Size = new Size(434, 240);
         Controls.Add(cardA);
@@ -579,7 +579,7 @@ public class MainForm : Form
         schemeMaskBtn.Invalidate();
         maskPanel.Visible = cfg.TopologyMode == 1;
         schemeHint.Text = cfg.TopologyMode == 1
-            ? "虚拟屏作为主屏，物理屏扩展后被遮罩盖住。"
+            ? "只盖住本地屏幕；远端照常看到并操作遮罩下的桌面。"
             : "独占拓扑：物理屏完全断开，只保留虚拟屏。";
         UpdateEffectState();
     }
@@ -606,11 +606,11 @@ public class MainForm : Form
         if (!mask)
             effectHint.Text = "物理显示器完全断开（无信号待机），远端只看到虚拟屏。";
         else if (cfg.OverlayMode == 0)
-            effectHint.Text = "纯色遮罩盖住物理屏，本地看不到桌面内容（背光仍亮）。";
+            effectHint.Text = "纯色盖住本地屏幕；远端照常看到桌面，遮罩对屏幕捕获不可见。";
         else if (string.IsNullOrEmpty(cfg.OverlayImage))
             effectHint.Text = "尚未选择图片，开启时将回退为纯色遮罩。";
         else
-            effectHint.Text = "图片遮罩完整覆盖物理屏，本地看起来仍像普通桌面。";
+            effectHint.Text = "图片盖住本地屏幕；远端仍看到并可操作遮罩下的桌面。";
     }
 
     Color ParseOverlayColor(string s)

@@ -279,8 +279,8 @@ public class AppCtx : ApplicationContext
             return;
         }
 
-        // 自定义分辨率预设需要写 HKLM，可能弹 UAC
-        List<string> presets = Cfg.PresetsToWrite();
+        // 自定义分辨率预设只对断开方案有意义；遮罩方案不插虚拟屏、不动拓扑
+        List<string> presets = Cfg.TopologyMode == 1 ? new List<string>() : Cfg.PresetsToWrite();
         if (presets.Count > 0)
         {
             Cursor.Current = Cursors.WaitCursor;
@@ -713,6 +713,12 @@ public class ProgressOverlay : Form
         }
     }
 
+    // 连按进度会显示解锁键，不能出现在屏幕捕获里（远程端看不到）
+    void EnsureCaptureExcluded()
+    {
+        ShieldOverlay.ExcludeFromCapture(Handle);
+    }
+
     public void ShowProgress(int c, int req, string key)
     {
         count = c;
@@ -722,6 +728,7 @@ public class ProgressOverlay : Form
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Bottom - Height - 96);
         if (!Visible) Show();
+        EnsureCaptureExcluded();
         TopMost = true;
         Invalidate();
         hideTimer.Stop();

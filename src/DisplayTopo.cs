@@ -2,7 +2,7 @@
 //  DisplayTopo —— 显示拓扑控制（DisplayConfig / ChangeDisplaySettingsEx）
 //  职责：
 //   · 枚举活动显示器，识别 Parsec 虚拟屏
-//   · 应用「虚拟屏主屏 + 物理扩展」拓扑（遮罩层需要物理屏保持活动）
+//   · 应用「仅虚拟屏」独占拓扑（断开方案：物理输出全部断开）
 //   · 设置虚拟屏分辨率/刷新率/主屏
 //   · 变更前保存拓扑快照，恢复时原样还原（崩溃兜底）
 // ============================================================================
@@ -389,13 +389,6 @@ public static class DisplayTopo
             SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE);
     }
 
-    static bool SameSource(DISPLAYCONFIG_PATH_INFO a, DISPLAYCONFIG_PATH_INFO b)
-    {
-        return a.sourceInfo.adapterId.LowPart == b.sourceInfo.adapterId.LowPart
-            && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
-            && a.sourceInfo.id == b.sourceInfo.id;
-    }
-
     // 独占：只保留虚拟屏一条活动路径，物理输出全部断开（显示器无信号待机）。
     public static bool ApplyVirtualOnly(DisplayInfo vd, int w, int h, int hz, out string detail)
     {
@@ -471,101 +464,6 @@ public static class DisplayTopo
         detail = phys > 0
             ? "仍检测到 " + phys + " 台物理屏（系统稍后可能断开）"
             : (modeOk ? "物理屏已断开" : ("物理屏已断开，但分辨率未生效：" + modeDetail));
-        return true;
-    }
-
-    // 扩展：虚拟屏移到 (0,0) 做主屏，物理屏依次排在右侧。
-    // 注意不能只按「当前活动路径」推排：物理屏可能被系统或上一次会话留在
-    // 未激活状态，那样配置里根本没有它，扩展会退化成虚拟屏单屏（物理屏黑屏、
-    // 遮罩层无屏可盖）。所以先应用系统「扩展」预设，把所有已连接显示器点亮。
-    public static bool ApplyExtend(DisplayInfo vd, int w, int h, int hz, out string detail)
-    {
-        detail = "";
-        string fd;
-        if (ForceExtend(out fd))
-            Thread.Sleep(800);
-        else
-            Log.Write("ApplyExtend：系统扩展预设失败，按当前活动路径继续（" + fd + "）");
-
-        DisplayInfo cur = FindVirtualDisplay(3000);
-        if (cur == null) cur = vd;
-
-        string modeDetail = "";
-        bool modeOk = SetMode(cur.GdiName, w, h, hz, false, out modeDetail);
-        if (!modeOk) Log.Write("ApplyExtend 设分辨率失败（先继续拓扑）：" + modeDetail);
-
-        DISPLAYCONFIG_PATH_INFO[] paths;
-        DISPLAYCONFIG_MODE_INFO[] modes;
-        int err;
-        if (!QueryRaw(QDC_ONLY_ACTIVE_PATHS, out paths, out modes, out err))
-        {
-            detail = "读取当前拓扑失败（" + err + "）";
-            return false;
-        }
-        int vpidx = FindVirtualPathIndex(paths, cur);
-        if (vpidx < 0)
-        {
-            detail = "未找到虚拟屏活动路径";
-            return false;
-        }
-
-        uint vmi = paths[vpidx].sourceInfo.modeInfoIdx;
-        if (vmi == DISPLAYCONFIG_MODE_IDX_INVALID || vmi >= (uint)modes.Length)
-        {
-            detail = "虚拟屏源模式索引无效";
-            return false;
-        }
-        modes[vmi].sourceMode.position.x = 0;
-        modes[vmi].sourceMode.position.y = 0;
-        uint cursorX = modes[vmi].sourceMode.width;
-
-        for (int i = 0; i < paths.Length; i++)
-        {
-            if (i == vpidx) continue;
-            // 与虚拟屏共用源的克隆路径：重排会互相覆盖，跳过
-            if (SameSource(paths[i], paths[vpidx]))
-            {
-                Log.Write("ApplyExtend：检测到与虚拟屏共享源的克隆路径，跳过重排");
-                continue;
-            }
-            uint si = paths[i].sourceInfo.modeInfoIdx;
-            if (si == DISPLAYCONFIG_MODE_IDX_INVALID || si >= (uint)modes.Length) continue;
-            modes[si].sourceMode.position.x = (int)cursorX;
-            modes[si].sourceMode.position.y = 0;
-            cursorX += modes[si].sourceMode.width;
-        }
-
-        int rc = ValidateAndApply(paths, modes);
-        if (rc != 0)
-        {
-            detail = "设置扩展拓扑失败（代码 " + rc + "）" + (modeOk ? "" : "；" + modeDetail);
-            Log.Write("ApplyExtend SetDisplayConfig rc=" + rc);
-            return false;
-        }
-
-        Thread.Sleep(400);
-        if (!modeOk)
-        {
-            DisplayInfo again = FindVirtualDisplay(3000);
-            if (again != null) modeOk = SetMode(again.GdiName, w, h, hz, false, out modeDetail);
-        }
-
-        int virt = 0, phys = 0;
-        foreach (DisplayInfo di in GetActiveDisplays())
-        {
-            if (di.IsVirtual) virt++;
-            else phys++;
-        }
-        Log.Write("扩展拓扑结果：虚拟屏 " + virt + " 台，物理屏 " + phys + " 台");
-        if (phys == 0)
-        {
-            Log.Write("警告：物理屏不在活动拓扑中（可能断电、休眠或信号线未连接）");
-            detail = "物理屏未点亮（检查显示器电源/信号线）";
-        }
-        else
-        {
-            detail = modeOk ? modeDetail : ("拓扑已扩展，但分辨率未生效：" + modeDetail);
-        }
         return true;
     }
 

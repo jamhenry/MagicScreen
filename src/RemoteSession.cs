@@ -1,9 +1,10 @@
 // ============================================================================
 //  RemoteSession —— 远程模式状态机
 //  方案一（TopologyMode=0）：断开物理屏——只保留虚拟屏活动路径，物理输出断开
-//  方案二（TopologyMode=1）：遮罩层——虚拟屏主屏 + 物理屏扩展，再盖纯色/图片
-//  启动：快照 → 插虚拟屏 → 等激活 → 应用方案 → 看门狗
-//  停止：隐藏遮罩 → 拔虚拟屏 → 还原快照
+//  方案二（TopologyMode=1）：遮罩层——不改显示拓扑、不插虚拟屏；本地全屏遮盖
+//    （遮罩对屏幕捕获不可见），远程看到并操作遮罩下面的真实桌面
+//  启动：快照自愈 → 按方案应用 → 看门狗
+//  方案一停止：拔虚拟屏 → 还原快照；方案二停止：直接撤掉遮罩
 //  崩溃：EmergencyRestore（还原快照 + 唤醒）与下次启动的陈旧快照自愈
 // ============================================================================
 
@@ -96,21 +97,24 @@ public class RemoteSession
         cfg = c;
         try
         {
-            VddStatus st = ParsecVdd.QueryStatus();
-            if (st != VddStatus.Ok)
-            {
-                error = VddStatusText(st);
-                SetIdle("驱动不可用");
-                return false;
-            }
-
-            // 上次异常退出遗留的快照：先还原，防止在错误拓扑上叠加
+            // 上次异常退出遗留的快照：先还原，防止在错误拓扑上继续
             if (DisplayTopo.SnapshotExists())
             {
                 string sd;
                 DisplayTopo.RestoreSnapshot(out sd);
                 DisplayTopo.DeleteSnapshot();
                 Thread.Sleep(300);
+            }
+
+            if (c.TopologyMode == 1)
+                return StartOverlayOnly(c, out error);
+
+            VddStatus st = ParsecVdd.QueryStatus();
+            if (st != VddStatus.Ok)
+            {
+                error = VddStatusText(st);
+                SetIdle("驱动不可用");
+                return false;
             }
 
             vdd = ParsecVdd.Open();
@@ -167,10 +171,7 @@ public class RemoteSession
                 return false;
             }
 
-            bool mask = c.TopologyMode == 1;
-            bool ok = mask
-                ? DisplayTopo.ApplyExtend(vd, c.ResWidth, c.ResHeight, c.Refresh, out d)
-                : DisplayTopo.ApplyVirtualOnly(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
+            bool ok = DisplayTopo.ApplyVirtualOnly(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
             if (!ok)
             {
                 error = "配置显示拓扑失败：" + d;
@@ -179,19 +180,12 @@ public class RemoteSession
                 return false;
             }
             topologyApplied = true;
-            Log.Write("拓扑已应用（" + (mask ? "遮罩层+扩展" : "断开物理屏") + "）：" + d);
+            Log.Write("拓扑已应用（断开物理屏）：" + d);
 
             DisplayInfo now = DisplayTopo.FindVirtualDisplay(3000);
             VirtualGdi = now != null ? now.GdiName : vd.GdiName;
 
-            int phys = 0;
-            foreach (DisplayInfo di in DisplayTopo.GetActiveDisplays())
-                if (!di.IsVirtual) phys++;
-
-            if (mask)
-                ShieldOverlay.Show(c, CurrentVirtualGdiSet()); // 盖住所有物理屏：纯色/图片
-            else
-                ShieldOverlay.Hide();                          // 断开方案不需要遮罩
+            ShieldOverlay.Hide(); // 断开方案不需要遮罩
 
             tickCounter = 0;
             reassertFailures = 0;
@@ -201,11 +195,7 @@ public class RemoteSession
             {
                 CurrentState = State.Active;
                 StatusText = "虚拟屏 " + c.ResWidth + "x" + c.ResHeight + "@" + c.Refresh
-                    + " · " + (mask
-                        ? (phys > 0
-                            ? (c.OverlayMode == 1 ? "物理屏已遮罩（图片）" : "物理屏已遮罩（纯色）")
-                            : "物理屏未点亮")
-                        : "物理屏已断开");
+                    + " · 物理屏已断开";
             }
             RaiseChanged();
             Log.Write("远程模式已启动");
@@ -219,6 +209,29 @@ public class RemoteSession
             SetIdle("启动失败");
             return false;
         }
+    }
+
+    // 遮罩层方案：不动显示拓扑、不插虚拟屏。遮罩窗口对屏幕捕获不可见
+    // （WDA_EXCLUDEFROMCAPTURE）且鼠标穿透，远程看到并操作遮罩下面的真实桌面。
+    bool StartOverlayOnly(Config c, out string error)
+    {
+        error = "";
+        ShieldOverlay.Show(c, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        tickCounter = 0;
+        reassertFailures = 0;
+        watchdog = new Timer(WatchdogTick, null, 500, 500);
+
+        string style = c.OverlayMode == 1 && !string.IsNullOrEmpty(c.OverlayImage)
+            ? "图片 " + c.OverlayImage
+            : "纯色 " + Config.NormalizeColor(c.OverlayColor);
+        lock (gate)
+        {
+            CurrentState = State.Active;
+            StatusText = "本地已遮罩（" + style + "）· 远程可正常操作";
+        }
+        RaiseChanged();
+        Log.Write("远程模式已启动（遮罩层：仅本地遮盖，远程透出真实桌面）");
+        return true;
     }
 
     // ------------------------------------------------------------------
@@ -262,8 +275,10 @@ public class RemoteSession
             topologyApplied = false;
 
             Thread.Sleep(400);
-            // 老版本可能把显示器 DDC 关过电源，顺手唤醒一次
-            Ddc.WakePhysicalMonitors(3);
+            // 断开方案可能因老版本 DDC 关过显示器电源，顺手唤醒一次；
+            // 遮罩方案没动过显示器电源，不需要
+            if (cfg == null || cfg.TopologyMode == 0)
+                Ddc.WakePhysicalMonitors(3);
             Log.Write("远程模式已停止");
         }
         catch (Exception ex)
@@ -357,6 +372,14 @@ public class RemoteSession
         if (CurrentState != State.Active) return;
         try
         {
+            if (cfg != null && cfg.TopologyMode == 1)
+            {
+                // 遮罩方案：没有虚拟屏可看护，只需定期重申遮罩覆盖范围与置顶层
+                tickCounter++;
+                if (tickCounter % 4 == 0) ShieldOverlay.Reassert();
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref pingFailures, 0, 0) > 20)
             {
                 Log.Write("看门狗：驱动通讯失败，自动停止");
@@ -384,61 +407,27 @@ public class RemoteSession
                 foreach (DisplayInfo di in DisplayTopo.GetActiveDisplays())
                     if (!di.IsVirtual) { phys = true; break; }
 
-                if (cfg.TopologyMode == 0)
+                // 断开方案：物理屏被系统/其他软件重新激活时，再次断开
+                if (phys)
                 {
-                    // 断开方案：物理屏被系统/其他软件重新激活时，再次断开
-                    if (phys)
+                    Log.Write("看门狗：检测到物理输出重新出现，重新断开");
+                    string d;
+                    if (DisplayTopo.ApplyVirtualOnly(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d))
+                        reassertFailures = 0;
+                    else if (++reassertFailures >= 3)
                     {
-                        Log.Write("看门狗：检测到物理输出重新出现，重新断开");
-                        string d;
-                        if (DisplayTopo.ApplyVirtualOnly(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d))
-                            reassertFailures = 0;
-                        else if (++reassertFailures >= 3)
-                        {
-                            Log.Write("看门狗：断开物理屏失败，自动停止：" + d);
-                            StopAsync();
-                            return;
-                        }
-                    }
-                    else reassertFailures = 0;
-                }
-                else
-                {
-                    // 遮罩方案：虚拟屏必须保持主屏 (0,0)，物理屏必须仍有活动输出（遮罩才有处可盖）
-                    if (vd.X != 0 || vd.Y != 0)
-                    {
-                        Log.Write("看门狗：虚拟屏不再是主屏，重新设置扩展");
-                        string d;
-                        DisplayTopo.ApplyExtend(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d);
-                    }
-                    else if (!phys && tickCounter % 20 == 0)
-                    {
-                        Log.Write("看门狗：物理屏不在活动拓扑中，重新扩展");
-                        string d;
-                        DisplayTopo.ApplyExtend(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d);
+                        Log.Write("看门狗：断开物理屏失败，自动停止：" + d);
+                        StopAsync();
+                        return;
                     }
                 }
+                else reassertFailures = 0;
             }
-
-            // 遮罩层：定期重申覆盖范围与置顶层（Win+D 等可能把它压下）
-            if (cfg != null && cfg.TopologyMode == 1 && tickCounter % 4 == 0)
-                ShieldOverlay.Reassert();
         }
         catch (Exception ex)
         {
             Log.Write("看门狗异常：" + ex.Message);
         }
-    }
-
-    // ------------------------------------------------------------------
-    //  集合辅助
-    // ------------------------------------------------------------------
-    HashSet<string> CurrentVirtualGdiSet()
-    {
-        HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (DisplayInfo d in DisplayTopo.GetActiveDisplays())
-            if (d.IsVirtual && d.GdiName.Length > 0) set.Add(d.GdiName);
-        return set;
     }
 
     // ------------------------------------------------------------------

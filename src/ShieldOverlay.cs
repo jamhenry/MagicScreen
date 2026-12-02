@@ -1,6 +1,8 @@
 // ============================================================================
 //  ShieldOverlay —— 物理屏遮罩层（纯色 / 自定义图片）
-//  遮罩方案期间铺在每块物理显示器上：本地只能看到遮罩，真实画面在虚拟屏。
+//  遮罩方案期间铺在全部显示器上：本地只能看到遮罩，真实桌面仍可正常操作。
+//  遮罩窗口对屏幕捕获不可见（WDA_EXCLUDEFROMCAPTURE），远程看到的是遮罩
+//  下面的真实桌面；鼠标穿透（WS_EX_TRANSPARENT），远程点击直达下层窗口。
 //  图片强制去透明（先铺所选底色），按"填满并保持比例"（cover）绘制。
 //  窗口由 UI 线程创建/销毁，后台线程通过 MainForm 句柄封送。
 // ============================================================================
@@ -134,6 +136,8 @@ public static class ShieldOverlay
             ShieldForm f = new ShieldForm(bmp, bg);
             f.Bounds = s.Bounds;
             f.Show();
+            // 显示后 DWM 才有重定向表面，此时设置捕获排除才可靠
+            ExcludeFromCapture(f.Handle);
             forms.Add(f);
         }
     }
@@ -215,6 +219,44 @@ public static class ShieldOverlay
     // ------------------------------------------------------------------
     static readonly IntPtr HWND_TOPMOST = (IntPtr)(-1);
     const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010;
+    static bool captureExclusionLogged;
+    static bool captureMonitorLogged;
+    static bool captureFailLogged;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+    // 让窗口对屏幕捕获不可见：Win10 2004+ 捕获时直接透出下层内容；
+    // 旧系统退化为黑块（WDA_MONITOR），至少不泄露遮罩样式
+    public static void ExcludeFromCapture(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (SetWindowDisplayAffinity(hwnd, 0x11)) // WDA_EXCLUDEFROMCAPTURE
+            {
+                if (!captureExclusionLogged)
+                {
+                    captureExclusionLogged = true;
+                    Log.Write("遮罩层：已从屏幕捕获中排除（本地可见，远程透出下层桌面）");
+                }
+                return;
+            }
+            int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            if (SetWindowDisplayAffinity(hwnd, 0x01) && !captureMonitorLogged) // WDA_MONITOR
+            {
+                captureMonitorLogged = true;
+                Log.Write("遮罩层：系统不支持捕获排除，已退化为捕获黑块（WDA_MONITOR）");
+                return;
+            }
+            if (!captureFailLogged)
+            {
+                captureFailLogged = true;
+                Log.Write("遮罩层：捕获排除设置失败（错误 " + err + "），远程端可能直接看到遮罩");
+            }
+        }
+        catch { }
+    }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -245,7 +287,7 @@ public static class ShieldOverlay
             DoubleBuffered = true;
         }
 
-        // 工具窗口（不进 Alt+Tab）+ 禁止点击抢焦点
+        // 工具窗口（不进 Alt+Tab）+ 禁止激活 + 鼠标穿透（远程点击直达下层桌面）
         protected override CreateParams CreateParams
         {
             get
@@ -253,13 +295,19 @@ public static class ShieldOverlay
                 CreateParams cp = base.CreateParams;
                 cp.ExStyle |= 0x00000080;  // WS_EX_TOOLWINDOW
                 cp.ExStyle |= 0x08000000;  // WS_EX_NOACTIVATE
+                cp.ExStyle |= 0x00000020;  // WS_EX_TRANSPARENT
                 return cp;
             }
         }
 
-        // 吞掉 Win+D 最小化 / Alt+F4
+        // 吞掉 Win+D 最小化 / Alt+F4；命中测试返回 HTTRANSPARENT 保证点击穿透
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x0084) // WM_NCHITTEST
+            {
+                m.Result = (IntPtr)(-1); // HTTRANSPARENT
+                return;
+            }
             if (m.Msg == 0x0112)
             {
                 int cmd = m.WParam.ToInt32() & 0xFFF0;

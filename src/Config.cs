@@ -93,7 +93,8 @@ public class Config
     public int  Refresh    = 60;
 
     // ---- 防护方案 ----
-    // TopologyMode：0=断开物理屏（独占拓扑，显示器无信号待机） 1=遮罩层（扩展拓扑 + 覆盖物理屏）
+    // TopologyMode：0=断开物理屏（独占拓扑，显示器无信号待机）
+    //               1=遮罩层（不改拓扑：本地全屏遮盖，遮罩对屏幕捕获不可见，远端照常操作）
     public int  TopologyMode = 1;
     public int  OverlayMode = 0;           // 遮罩样式：0=纯色（OverlayColor） 1=自定义图片（OverlayImage）
     public string OverlayColor = "#000000";
@@ -180,7 +181,7 @@ public class Config
         lines.Add("ResWidth=" + ResWidth);
         lines.Add("ResHeight=" + ResHeight);
         lines.Add("Refresh=" + Refresh);
-        lines.Add("# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（扩展+覆盖）");
+        lines.Add("# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（仅本地遮盖，不改拓扑）");
         lines.Add("TopologyMode=" + TopologyMode);
         lines.Add("# 遮罩样式：0=纯色 1=图片（图片放在程序目录）");
         lines.Add("OverlayMode=" + OverlayMode);
