@@ -5,7 +5,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
@@ -91,15 +90,9 @@ public class Config
     public int  ResWidth   = 1920;
     public int  ResHeight  = 1080;
     public int  Refresh    = 60;
-    public int  TopologyMode = 0;          // 0=虚拟屏独占（物理输出禁用） 1=虚拟屏主屏+物理扩展
-    public bool DdcOffPhysical = true;     // 同时用 DDC 关闭物理显示器电源
-    public int  DdcOffValue = 4;           // DDC 电源指令：4=软关机（VESA 标准）
-    public bool SustainOffExtend = true;   // 扩展模式：定期重申熄屏（物理屏可能被唤醒）
 
-    // ---- 物理屏遮蔽（与 DDC 熄屏二选一，界面里互斥） ----
-    public bool OverlayEnabled = false;    // true=用遮罩层遮盖物理屏（不熄屏）
-    public int  OverlayMode = 0;           // 0=纯色（OverlayColor） 1=自定义图片（OverlayImage）
-    public string OverlayColor = "#000000";
+    // ---- 本地屏显示效果（遮罩层始终启用） ----
+    public int  OverlayMode = 0;           // 0=全黑屏 1=遮罩图片
     public string OverlayImage = "";       // 图片文件名，相对程序目录（选择时复制为 overlay.ext）
     public List<string> CustomPresets = new List<string>(); // 额外自定义分辨率 "WxH@Hz"，最多 4 个（第 5 个槽留给当前选择）
 
@@ -153,13 +146,7 @@ public class Config
             case "reswidth":     if (int.TryParse(v, out n)) ResWidth = n; break;
             case "resheight":    if (int.TryParse(v, out n)) ResHeight = n; break;
             case "refresh":      if (int.TryParse(v, out n)) Refresh = n; break;
-            case "topologymode": if (int.TryParse(v, out n)) TopologyMode = n; break;
-            case "ddcoffphysical": DdcOffPhysical = ParseBool(v); break;
-            case "ddcoffvalue":  if (int.TryParse(v, out n)) DdcOffValue = n; break;
-            case "sustainoffextend": SustainOffExtend = ParseBool(v); break;
-            case "overlayenabled": OverlayEnabled = ParseBool(v); break;
             case "overlaymode":  if (int.TryParse(v, out n)) OverlayMode = n; break;
-            case "overlaycolor": OverlayColor = v; break;
             case "overlayimage": OverlayImage = v; break;
             case "custompresets":
                 CustomPresets.Clear();
@@ -187,15 +174,8 @@ public class Config
         lines.Add("ResWidth=" + ResWidth);
         lines.Add("ResHeight=" + ResHeight);
         lines.Add("Refresh=" + Refresh);
-        lines.Add("# 0=虚拟屏独占（物理输出禁用） 1=虚拟屏主屏+物理扩展");
-        lines.Add("TopologyMode=" + TopologyMode);
-        lines.Add("DdcOffPhysical=" + (DdcOffPhysical ? "true" : "false"));
-        lines.Add("DdcOffValue=" + DdcOffValue);
-        lines.Add("SustainOffExtend=" + (SustainOffExtend ? "true" : "false"));
-        lines.Add("# 物理屏遮蔽（遮罩层）：0=纯色 1=图片；图片放在程序目录");
-        lines.Add("OverlayEnabled=" + (OverlayEnabled ? "true" : "false"));
+        lines.Add("# 本地屏显示效果：0=全黑屏 1=遮罩图片（图片放在程序目录）");
         lines.Add("OverlayMode=" + OverlayMode);
-        lines.Add("OverlayColor=" + OverlayColor);
         lines.Add("OverlayImage=" + OverlayImage);
         lines.Add("CustomPresets=" + string.Join("|", CustomPresets.ToArray()));
         lines.Add("# 解除方式");
@@ -226,13 +206,8 @@ public class Config
         if (ResHeight > 4320) ResHeight = 4320;
         if (Refresh < 24) Refresh = 24;
         if (Refresh > 240) Refresh = 240;
-        if (TopologyMode < 0 || TopologyMode > 1) TopologyMode = 0;
-        // 遮罩层需要物理屏保持输出（扩展布局）；独占布局下物理输出已断开，遮罩无意义
-        if (OverlayEnabled) TopologyMode = 1;
         if (OverlayMode < 0 || OverlayMode > 1) OverlayMode = 0;
-        OverlayColor = NormalizeColor(OverlayColor);
         OverlayImage = OverlayImage == null ? "" : Path.GetFileName(OverlayImage.Trim());
-        if (DdcOffValue != 4 && DdcOffValue != 5) DdcOffValue = 4;
         if (RequiredPresses < 2) RequiredPresses = 2;
         if (RequiredPresses > 20) RequiredPresses = 20;
         if (MaxGapMs < 500) MaxGapMs = 500;
@@ -253,18 +228,6 @@ public class Config
                 if (CustomPresets[j] == canon) { CustomPresets.RemoveAt(i); break; }
         }
         while (CustomPresets.Count > 4) CustomPresets.RemoveAt(CustomPresets.Count - 1);
-    }
-
-    // "#RRGGBB" 规范化（非法值回退纯黑，去掉 alpha）
-    public static string NormalizeColor(string s)
-    {
-        try
-        {
-            Color c = ColorTranslator.FromHtml((s ?? "").Trim());
-            c = Color.FromArgb(255, c);
-            return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
-        }
-        catch { return "#000000"; }
     }
 
     public static bool ParsePreset(string s, out int w, out int h, out int hz)

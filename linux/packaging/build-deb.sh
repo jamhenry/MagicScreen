@@ -5,7 +5,7 @@ set -euo pipefail
 # 输出：linux/packaging/out/
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VER="${VERSION:-0.2.0}"
+VER="${VERSION:-0.3.0}"
 OUT="$ROOT/packaging/out"
 STAGE="$OUT/stage"
 
@@ -53,7 +53,7 @@ Maintainer: jamhenry <jamhenry@users.noreply.github.com>
 Section: utils
 Priority: optional
 Homepage: https://github.com/jamhenry/MagicScreen
-Depends: python3 (>= 3.8), python3-gi, gir1.2-gtk-3.0, python3-xlib, x11-xserver-utils, ddcutil
+Depends: python3 (>= 3.8), python3-gi, gir1.2-gtk-3.0, python3-xlib, x11-xserver-utils
 Recommends: gir1.2-ayatanaappindicator3-0.1
 Description: MagicScreen 魔屏 -- remote-control privacy screen
  Turn physical monitors off while remote-controlling, unlock by

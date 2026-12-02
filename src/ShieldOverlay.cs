@@ -1,7 +1,7 @@
 // ============================================================================
-//  ShieldOverlay —— 物理屏遮罩层（纯色 / 自定义图片）
+//  ShieldOverlay —— 物理屏遮罩层（全黑 / 自定义图片）
 //  远程模式期间铺在每块物理显示器上：本地只能看到遮罩，真实画面在虚拟屏。
-//  图片强制去透明（先铺不透明底色），按"填满并保持比例"（cover）绘制。
+//  图片强制去透明（先铺黑色底），按"填满并保持比例"（cover）绘制。
 //  窗口由 UI 线程创建/销毁，后台线程通过 MainForm 句柄封送。
 // ============================================================================
 
@@ -20,7 +20,6 @@ public static class ShieldOverlay
     static readonly List<Form> forms = new List<Form>();
     static string formKey = "";
     static bool wanted;
-    static Color color = Color.Black;
     static Bitmap image;
     static HashSet<string> skipGdi = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static int progress;
@@ -32,17 +31,15 @@ public static class ShieldOverlay
     // 后台线程调用：加载素材后封送到 UI 线程建窗
     public static void Show(Config cfg, HashSet<string> virtualGdi)
     {
-        Color c = ParseColor(cfg.OverlayColor);
         Bitmap bmp = cfg.OverlayMode == 1 ? LoadImage(cfg.OverlayImage) : null;
         lock (gate)
         {
-            color = c;
             if (image != null && image != bmp) image.Dispose();
             image = bmp;
             skipGdi = virtualGdi ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             wanted = true;
         }
-        Log.Write("遮罩层：" + (bmp != null ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
+        Log.Write("遮罩层：" + (bmp != null ? "图片 " + cfg.OverlayImage : "全黑"));
         RunOnUi(delegate { Rebuild(); });
     }
 
@@ -76,17 +73,6 @@ public static class ShieldOverlay
     {
         lock (gate) progress = 0;
         RunOnUi(delegate { InvalidateAll(); });
-    }
-
-    public static Color ParseColor(string hex)
-    {
-        try { return Color.FromArgb(255, ColorTranslator.FromHtml((hex ?? "").Trim())); }
-        catch { return Color.Black; }
-    }
-
-    public static string ToHex(Color c)
-    {
-        return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
     }
 
     // ------------------------------------------------------------------
@@ -130,13 +116,18 @@ public static class ShieldOverlay
 
         DestroyForms();
         formKey = key;
-        if (targets.Count == 0) return;
+        if (targets.Count == 0)
+        {
+            Log.Write("遮罩层：没有可覆盖的物理屏（0 块）");
+            return;
+        }
 
-        Color c; Bitmap bmp;
-        lock (gate) { c = color; bmp = image; }
+        Bitmap bmp;
+        lock (gate) bmp = image;
+        Log.Write("遮罩层窗口：" + targets.Count + " 块屏");
         foreach (Screen s in targets)
         {
-            ShieldForm f = new ShieldForm(c, bmp);
+            ShieldForm f = new ShieldForm(bmp);
             f.Bounds = s.Bounds;
             f.Show();
             forms.Add(f);
@@ -225,12 +216,10 @@ public static class ShieldOverlay
     {
         public static bool AllClosing;
 
-        readonly Color fill;
         readonly Bitmap image;
 
-        public ShieldForm(Color fillColor, Bitmap imageBmp)
+        public ShieldForm(Bitmap imageBmp)
         {
-            fill = fillColor;
             image = imageBmp;
 
             Text = "MagicScreen Overlay";
@@ -276,7 +265,7 @@ public static class ShieldOverlay
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(fill);
+            g.Clear(Color.Black);
             if (image != null)
             {
                 double scale = Math.Max((double)Width / image.Width, (double)Height / image.Height);

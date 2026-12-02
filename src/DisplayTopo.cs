@@ -2,7 +2,7 @@
 //  DisplayTopo —— 显示拓扑控制（DisplayConfig / ChangeDisplaySettingsEx）
 //  职责：
 //   · 枚举活动显示器，识别 Parsec 虚拟屏
-//   · 应用「虚拟屏独占」或「虚拟屏主屏 + 物理扩展」拓扑
+//   · 应用「虚拟屏主屏 + 物理扩展」拓扑（遮罩层需要物理屏保持活动）
 //   · 设置虚拟屏分辨率/刷新率/主屏
 //   · 变更前保存拓扑快照，恢复时原样还原（崩溃兜底）
 // ============================================================================
@@ -92,12 +92,6 @@ struct POINTL
 }
 
 [StructLayout(LayoutKind.Sequential)]
-struct RECTL
-{
-    public int left, top, right, bottom;
-}
-
-[StructLayout(LayoutKind.Sequential)]
 struct DISPLAYCONFIG_SOURCE_MODE
 {
     public uint width;
@@ -106,14 +100,8 @@ struct DISPLAYCONFIG_SOURCE_MODE
     public POINTL position;
 }
 
-[StructLayout(LayoutKind.Sequential)]
-struct DISPLAYCONFIG_DESKTOP_IMAGE_INFO
-{
-    public POINTL PathSourceSize;
-    public RECTL DesktopImageRegion;
-    public RECTL DesktopImageClip;
-}
-
+// 必须恰好 64 字节：结构与 Windows 原生一致（targetMode/sourceMode 是同一联合体的成员）。
+// 若多出任何字段让 Marshal.SizeOf != 64，数组第二项起就会错位，读到的模式全是错的。
 [StructLayout(LayoutKind.Explicit, Size = 64)]
 struct DISPLAYCONFIG_MODE_INFO
 {
@@ -122,8 +110,6 @@ struct DISPLAYCONFIG_MODE_INFO
     [FieldOffset(8)] public LUID adapterId;
     [FieldOffset(16)] public DISPLAYCONFIG_TARGET_MODE targetMode;
     [FieldOffset(16)] public DISPLAYCONFIG_SOURCE_MODE sourceMode;
-    // 位于 sourceMode（20 字节）之后，而不是与其重叠
-    [FieldOffset(36)] public DISPLAYCONFIG_DESKTOP_IMAGE_INFO desktopImageInfo;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -403,78 +389,32 @@ public static class DisplayTopo
             SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE);
     }
 
-    // 虚拟屏独占：虚拟屏设为唯一活动输出，源模式移到 (0,0)
-    // Windows 校验要求活动源覆盖原点，否则报 ERROR_INVALID_PARAMETER (87)
-    public static bool ApplyVirtualOnly(DisplayInfo vd, int w, int h, int hz, out string detail)
+    static bool SameSource(DISPLAYCONFIG_PATH_INFO a, DISPLAYCONFIG_PATH_INFO b)
     {
-        detail = "";
-        string modeDetail = "";
-        bool modeOk = SetMode(vd.GdiName, w, h, hz, false, out modeDetail);
-        if (!modeOk) Log.Write("ApplyVirtualOnly 设分辨率失败（先继续拓扑）：" + modeDetail);
-
-        DisplayInfo cur = FindVirtualDisplay(3000);
-        if (cur == null) cur = vd;
-
-        DISPLAYCONFIG_PATH_INFO[] paths;
-        DISPLAYCONFIG_MODE_INFO[] modes;
-        int err;
-        if (!QueryRaw(QDC_ONLY_ACTIVE_PATHS, out paths, out modes, out err))
-        {
-            detail = "读取当前拓扑失败（" + err + "）";
-            return false;
-        }
-        int vpidx = FindVirtualPathIndex(paths, cur);
-        if (vpidx < 0)
-        {
-            detail = "未找到虚拟屏活动路径";
-            return false;
-        }
-
-        for (int i = 0; i < paths.Length; i++)
-        {
-            if (i == vpidx) continue;
-            paths[i].flags = 0;
-            paths[i].sourceInfo.modeInfoIdx = DISPLAYCONFIG_MODE_IDX_INVALID;
-            paths[i].targetInfo.modeInfoIdx = DISPLAYCONFIG_MODE_IDX_INVALID;
-        }
-        paths[vpidx].flags = DISPLAYCONFIG_PATH_ACTIVE;
-        uint mi = paths[vpidx].sourceInfo.modeInfoIdx;
-        if (mi == DISPLAYCONFIG_MODE_IDX_INVALID || mi >= (uint)modes.Length)
-        {
-            detail = "虚拟屏源模式索引无效";
-            return false;
-        }
-        modes[mi].sourceMode.position.x = 0;
-        modes[mi].sourceMode.position.y = 0;
-
-        int rc = ValidateAndApply(paths, modes);
-        if (rc != 0)
-        {
-            detail = "设置独占拓扑失败（代码 " + rc + "）" + (modeOk ? "" : "；" + modeDetail);
-            Log.Write("ApplyVirtualOnly SetDisplayConfig rc=" + rc);
-            return false;
-        }
-
-        Thread.Sleep(400);
-        if (!modeOk)
-        {
-            DisplayInfo again = FindVirtualDisplay(3000);
-            if (again != null) modeOk = SetMode(again.GdiName, w, h, hz, false, out modeDetail);
-        }
-        detail = modeOk ? modeDetail : ("拓扑已独占，但分辨率未生效：" + modeDetail);
-        return true;
+        return a.sourceInfo.adapterId.LowPart == b.sourceInfo.adapterId.LowPart
+            && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
+            && a.sourceInfo.id == b.sourceInfo.id;
     }
 
-    // 扩展：所有活动屏保留，虚拟屏移到 (0,0) 做主屏，物理屏依次排在右侧
+    // 扩展：虚拟屏移到 (0,0) 做主屏，物理屏依次排在右侧。
+    // 注意不能只按「当前活动路径」推排：物理屏可能被系统或上一次会话留在
+    // 未激活状态，那样配置里根本没有它，扩展会退化成虚拟屏单屏（物理屏黑屏、
+    // 遮罩层无屏可盖）。所以先应用系统「扩展」预设，把所有已连接显示器点亮。
     public static bool ApplyExtend(DisplayInfo vd, int w, int h, int hz, out string detail)
     {
         detail = "";
-        string modeDetail = "";
-        bool modeOk = SetMode(vd.GdiName, w, h, hz, false, out modeDetail);
-        if (!modeOk) Log.Write("ApplyExtend 设分辨率失败（先继续拓扑）：" + modeDetail);
+        string fd;
+        if (ForceExtend(out fd))
+            Thread.Sleep(800);
+        else
+            Log.Write("ApplyExtend：系统扩展预设失败，按当前活动路径继续（" + fd + "）");
 
         DisplayInfo cur = FindVirtualDisplay(3000);
         if (cur == null) cur = vd;
+
+        string modeDetail = "";
+        bool modeOk = SetMode(cur.GdiName, w, h, hz, false, out modeDetail);
+        if (!modeOk) Log.Write("ApplyExtend 设分辨率失败（先继续拓扑）：" + modeDetail);
 
         DISPLAYCONFIG_PATH_INFO[] paths;
         DISPLAYCONFIG_MODE_INFO[] modes;
@@ -504,6 +444,12 @@ public static class DisplayTopo
         for (int i = 0; i < paths.Length; i++)
         {
             if (i == vpidx) continue;
+            // 与虚拟屏共用源的克隆路径：重排会互相覆盖，跳过
+            if (SameSource(paths[i], paths[vpidx]))
+            {
+                Log.Write("ApplyExtend：检测到与虚拟屏共享源的克隆路径，跳过重排");
+                continue;
+            }
             uint si = paths[i].sourceInfo.modeInfoIdx;
             if (si == DISPLAYCONFIG_MODE_IDX_INVALID || si >= (uint)modes.Length) continue;
             modes[si].sourceMode.position.x = (int)cursorX;
@@ -525,7 +471,23 @@ public static class DisplayTopo
             DisplayInfo again = FindVirtualDisplay(3000);
             if (again != null) modeOk = SetMode(again.GdiName, w, h, hz, false, out modeDetail);
         }
-        detail = modeOk ? modeDetail : ("拓扑已扩展，但分辨率未生效：" + modeDetail);
+
+        int virt = 0, phys = 0;
+        foreach (DisplayInfo di in GetActiveDisplays())
+        {
+            if (di.IsVirtual) virt++;
+            else phys++;
+        }
+        Log.Write("扩展拓扑结果：虚拟屏 " + virt + " 台，物理屏 " + phys + " 台");
+        if (phys == 0)
+        {
+            Log.Write("警告：物理屏不在活动拓扑中（可能断电、休眠或信号线未连接）");
+            detail = "物理屏未点亮（检查显示器电源/信号线）";
+        }
+        else
+        {
+            detail = modeOk ? modeDetail : ("拓扑已扩展，但分辨率未生效：" + modeDetail);
+        }
         return true;
     }
 
@@ -808,6 +770,59 @@ public static class DisplayTopo
         {
             lines.Add((d.IsVirtual ? "[虚拟] " : "[物理] ") + (d.FriendlyName.Length > 0 ? d.FriendlyName : "?")
                 + "  " + d.GdiName + "  " + d.Width + "x" + d.Height + " @ (" + d.X + "," + d.Y + ")");
+        }
+        return string.Join("\r\n", lines.ToArray());
+    }
+
+    // 诊断：输出活动路径与已连接（targetAvailable）的目标，用于排查扩展拓扑问题
+    public static string DumpAllPaths()
+    {
+        DISPLAYCONFIG_PATH_INFO[] paths;
+        DISPLAYCONFIG_MODE_INFO[] modes;
+        int err;
+        if (!QueryRaw(QDC_ALL_PATHS, out paths, out modes, out err))
+            return "QueryDisplayConfig(QDC_ALL_PATHS) 失败：" + err;
+        List<string> lines = new List<string>();
+        HashSet<string> seenTargets = new HashSet<string>();
+        foreach (DISPLAYCONFIG_PATH_INFO p in paths)
+        {
+            bool active = (p.flags & DISPLAYCONFIG_PATH_ACTIVE) != 0;
+            if (!active && p.targetInfo.targetAvailable == 0) continue;
+            string tkey = p.targetInfo.adapterId.LowPart + ":" + p.targetInfo.id;
+            if (!active && !seenTargets.Add(tkey)) continue;
+            string gdi = "?";
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME src = new DISPLAYCONFIG_SOURCE_DEVICE_NAME();
+            src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            src.header.size = (uint)Marshal.SizeOf(typeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME));
+            src.header.adapterId = p.sourceInfo.adapterId;
+            src.header.id = p.sourceInfo.id;
+            if (DisplayConfigGetDeviceInfo(ref src) == 0 && src.viewGdiDeviceName != null)
+                gdi = src.viewGdiDeviceName;
+            string name = "?";
+            string devPath = "";
+            DISPLAYCONFIG_TARGET_DEVICE_NAME tgt = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
+            tgt.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            tgt.header.size = (uint)Marshal.SizeOf(typeof(DISPLAYCONFIG_TARGET_DEVICE_NAME));
+            tgt.header.adapterId = p.targetInfo.adapterId;
+            tgt.header.id = p.targetInfo.id;
+            if (DisplayConfigGetDeviceInfo(ref tgt) == 0)
+            {
+                name = tgt.monitorFriendlyDeviceName ?? "?";
+                devPath = tgt.monitorDevicePath ?? "";
+            }
+            string pos = "";
+            uint si = p.sourceInfo.modeInfoIdx;
+            if (si != DISPLAYCONFIG_MODE_IDX_INVALID && si < (uint)modes.Length)
+            {
+                if (modes[si].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+                {
+                    pos = "  " + modes[si].sourceMode.width + "x" + modes[si].sourceMode.height
+                        + " @ (" + modes[si].sourceMode.position.x + "," + modes[si].sourceMode.position.y + ")";
+                }
+            }
+            lines.Add((active ? "[活动] " : "[已连接未激活] ")
+                + (IsVirtualName(name, devPath) ? "[虚拟] " : "[物理] ")
+                + name + "  " + gdi + "  S" + p.sourceInfo.id + "→T" + p.targetInfo.id + pos);
         }
         return string.Join("\r\n", lines.ToArray());
     }

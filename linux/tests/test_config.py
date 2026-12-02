@@ -60,9 +60,7 @@ class HotkeyTests(unittest.TestCase):
 class ConfigFileTests(unittest.TestCase):
     def test_defaults(self):
         c = cfgmod.Config()
-        self.assertEqual(c.topology_mode, 1)
-        self.assertTrue(c.ddc_off_physical)
-        self.assertEqual(c.ddc_off_value, 4)
+        self.assertEqual(c.overlay_mode, 0)
         self.assertEqual(c.unlock_key, "Z")
         self.assertEqual(c.required_presses, 5)
         self.assertEqual(c.hotkey, "Ctrl+Alt+Shift+F12")
@@ -89,20 +87,17 @@ class ConfigFileTests(unittest.TestCase):
             path = f.name
         try:
             c = cfgmod.Config().load(path)
-            self.assertEqual(c.topology_mode, 0)
-            self.assertTrue(c.ddc_off_physical)
-            self.assertEqual(c.ddc_off_value, 5)
             self.assertEqual(c.unlock_key, "F9")
             self.assertEqual(c.required_presses, 3)
             self.assertEqual(c.max_gap_ms, 1500)
             self.assertEqual(c.hotkey, "Ctrl+Alt+Q")
+            # 旧版独占/DDC 键已被忽略
+            self.assertEqual(c.overlay_mode, 0)
         finally:
             os.unlink(path)
 
     def test_invalid_values_clamped(self):
         c = cfgmod.Config()
-        c.topology_mode = 7
-        c.ddc_off_value = 9
         c.unlock_key = "D5"
         c.required_presses = 99
         c.max_gap_ms = 50
@@ -110,8 +105,6 @@ class ConfigFileTests(unittest.TestCase):
         c.virtual_width = 1
         c.virtual_refresh = 999
         c.clamp()
-        self.assertEqual(c.topology_mode, 1)
-        self.assertEqual(c.ddc_off_value, 4)
         self.assertEqual(c.unlock_key, "Z")
         self.assertEqual(c.required_presses, 5)
         self.assertEqual(c.max_gap_ms, 2000)
@@ -123,32 +116,21 @@ class ConfigFileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "magicscreen.ini")
             c = cfgmod.Config()
-            c.topology_mode = 0
+            c.overlay_mode = 1
             c.virtual_width, c.virtual_height = 2560, 1440
             c.unlock_key = "F8"
             c.required_presses = 4
             c.max_gap_ms = 3000
-            c.ddc_off_value = 5
             c.save(path)
             c2 = cfgmod.Config().load(path)
-            self.assertEqual(c2.topology_mode, 0)
+            self.assertEqual(c2.overlay_mode, 1)
             self.assertEqual((c2.virtual_width, c2.virtual_height), (2560, 1440))
             self.assertEqual(c2.unlock_key, "F8")
             self.assertEqual(c2.required_presses, 4)
             self.assertEqual(c2.max_gap_ms, 3000)
-            self.assertEqual(c2.ddc_off_value, 5)
 
 
 class OverlayHelpersTests(unittest.TestCase):
-    def test_normalize_color(self):
-        self.assertEqual(cfgmod.normalize_color("#34d399"), "#34D399")
-        self.assertEqual(cfgmod.normalize_color("34d399"), "#34D399")
-        self.assertEqual(cfgmod.normalize_color(" #AbCdEf "), "#ABCDEF")
-        self.assertEqual(cfgmod.normalize_color("red"), "#000000")
-        self.assertEqual(cfgmod.normalize_color("#12345"), "#000000")
-        self.assertEqual(cfgmod.normalize_color(""), "#000000")
-        self.assertEqual(cfgmod.normalize_color(None), "#000000")
-
     def test_normalize_image_name(self):
         self.assertEqual(cfgmod.normalize_image_name("overlay.png"), "overlay.png")
         self.assertEqual(cfgmod.normalize_image_name("..\\evil\\x.png"), "x.png")
@@ -160,15 +142,13 @@ class OverlayHelpersTests(unittest.TestCase):
 class OverlayConfigTests(unittest.TestCase):
     def test_defaults(self):
         c = cfgmod.Config()
-        self.assertFalse(c.overlay_enabled)
         self.assertEqual(c.overlay_mode, 0)
-        self.assertEqual(c.overlay_color, "#000000")
         self.assertEqual(c.overlay_image, "")
 
     def test_load_keys(self):
         text = "\n".join(
             [
-                "OverlayEnabled=1",
+                "OverlayEnabled=0",
                 "OverlayMode=1",
                 "OverlayColor=#34d399",
                 "OverlayImage=overlay.png",
@@ -181,9 +161,7 @@ class OverlayConfigTests(unittest.TestCase):
             path = f.name
         try:
             c = cfgmod.Config().load(path)
-            self.assertTrue(c.overlay_enabled)
             self.assertEqual(c.overlay_mode, 1)
-            self.assertEqual(c.overlay_color, "#34D399")
             self.assertEqual(c.overlay_image, "overlay.png")
         finally:
             os.unlink(path)
@@ -191,45 +169,24 @@ class OverlayConfigTests(unittest.TestCase):
     def test_clamp(self):
         c = cfgmod.Config()
         c.overlay_mode = 5
-        c.overlay_color = "red"
         c.overlay_image = "..\\evil\\x.png"
         c.clamp()
         self.assertEqual(c.overlay_mode, 0)
-        self.assertEqual(c.overlay_color, "#000000")
         self.assertEqual(c.overlay_image, "x.png")
-
-        c2 = cfgmod.Config()
-        c2.overlay_color = "34d399"
-        c2.clamp()
-        self.assertEqual(c2.overlay_color, "#34D399")
-
-    def test_overlay_forces_extend(self):
-        c = cfgmod.Config()
-        c.topology_mode = 0
-        c.overlay_enabled = True
-        c.clamp()
-        self.assertEqual(c.topology_mode, 1)
-
-        c2 = cfgmod.Config()
-        c2.topology_mode = 0
-        c2.clamp()
-        self.assertEqual(c2.topology_mode, 0)
 
     def test_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "magicscreen.ini")
             c = cfgmod.Config()
-            c.overlay_enabled = True
-            c.ddc_off_physical = False
             c.overlay_mode = 1
-            c.overlay_color = "#34D399"
             c.overlay_image = "overlay.ext"
             c.save(path)
+            text = open(path, encoding="utf-8").read()
+            self.assertNotIn("TopologyMode", text)
+            self.assertNotIn("DdcOff", text)
+            self.assertNotIn("OverlayColor", text)
             c2 = cfgmod.Config().load(path)
-            self.assertTrue(c2.overlay_enabled)
-            self.assertFalse(c2.ddc_off_physical)
             self.assertEqual(c2.overlay_mode, 1)
-            self.assertEqual(c2.overlay_color, "#34D399")
             self.assertEqual(c2.overlay_image, "overlay.ext")
 
 

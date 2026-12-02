@@ -1,7 +1,6 @@
 """配置：与 Windows 版 MagicScreen.ini 键名兼容的扁平 INI。
 
-Linux 版额外支持 VirtualOutput / VirtualWidth / VirtualHeight /
-VirtualRefresh / SustainIntervalSec 等键。
+本地物理屏效果只有两种：全黑屏（默认）/ 遮罩图片。
 """
 
 import os
@@ -108,15 +107,6 @@ def hotkey_name(mods, key):
     return "+".join([m for m in _MOD_ORDER if m in mods] + [key])
 
 
-_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
-
-
-def normalize_color(s):
-    """'#RRGGBB' 规范化（非法值回退纯黑）。"""
-    m = _COLOR_RE.match((s or "").strip())
-    return "#" + m.group(1).upper() if m else "#000000"
-
-
 def normalize_image_name(s):
     """只保留文件名（防止 ini 里写绝对路径/穿越目录）。"""
     s = (s or "").strip().replace("\\", "/")
@@ -130,16 +120,8 @@ def overlay_image_path(name):
 
 class Config:
     def __init__(self):
-        # 0=独占虚拟屏（实验） 1=扩展+DDC（推荐，默认）
-        self.topology_mode = 1
-        self.ddc_off_physical = True
-        self.ddc_off_value = 4          # VCP d6: 4=软关闭 5=硬关闭
-        self.sustain_off_extend = True
-        self.sustain_interval_sec = 30
-        # 物理屏遮蔽（与 DDC 熄屏二选一，界面互斥）：遮罩层
-        self.overlay_enabled = False
-        self.overlay_mode = 0           # 0=纯色 1=图片
-        self.overlay_color = "#000000"
+        # 本地物理屏效果：0=全黑屏 1=遮罩图片
+        self.overlay_mode = 0
         self.overlay_image = ""         # 文件名，存放在配置目录
         self.virtual_output = ""        # 为空时自动探测（Virtual-* / DUMMY* / vkms*）
         self.virtual_width = 1920
@@ -175,20 +157,7 @@ class Config:
         return self
 
     def _apply(self, v):
-        self.topology_mode = _as_int(v.get("topologymode"), self.topology_mode)
-        self.ddc_off_physical = _as_bool(v.get("ddcoffphysical"), self.ddc_off_physical)
-        self.ddc_off_value = _as_int(v.get("ddcoffvalue"), self.ddc_off_value)
-        self.sustain_off_extend = _as_bool(
-            v.get("sustainoffextend"), self.sustain_off_extend
-        )
-        self.sustain_interval_sec = _as_int(
-            v.get("sustainintervalsec"), self.sustain_interval_sec
-        )
-        self.overlay_enabled = _as_bool(
-            v.get("overlayenabled"), self.overlay_enabled
-        )
         self.overlay_mode = _as_int(v.get("overlaymode"), self.overlay_mode)
-        self.overlay_color = v.get("overlaycolor", self.overlay_color)
         self.overlay_image = v.get("overlayimage", self.overlay_image)
         self.virtual_output = v.get("virtualoutput", self.virtual_output).strip()
         self.virtual_width = _as_int(v.get("virtualwidth"), self.virtual_width)
@@ -206,15 +175,7 @@ class Config:
         self.autostart = _as_bool(v.get("autostart"), self.autostart)
 
     def clamp(self):
-        self.topology_mode = 0 if self.topology_mode == 0 else 1
-        # 遮罩层需要物理屏保持输出（扩展布局）；独占布局下物理输出已断开，遮罩无意义
-        if self.overlay_enabled:
-            self.topology_mode = 1
-        self.ddc_off_value = 5 if self.ddc_off_value == 5 else 4
-        if not (5 <= self.sustain_interval_sec <= 600):
-            self.sustain_interval_sec = 30
         self.overlay_mode = 1 if self.overlay_mode == 1 else 0
-        self.overlay_color = normalize_color(self.overlay_color)
         self.overlay_image = normalize_image_name(self.overlay_image)
         self.unlock_key = (
             normalize_unlock_key(self.unlock_key) or DEFAULT_UNLOCK_KEY
@@ -237,14 +198,8 @@ class Config:
         path.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             "# MagicScreen 魔屏 (Linux) 配置文件",
-            "TopologyMode=%d" % self.topology_mode,
-            "DdcOffPhysical=%d" % (1 if self.ddc_off_physical else 0),
-            "DdcOffValue=%d" % self.ddc_off_value,
-            "SustainOffExtend=%d" % (1 if self.sustain_off_extend else 0),
-            "SustainIntervalSec=%d" % self.sustain_interval_sec,
-            "OverlayEnabled=%d" % (1 if self.overlay_enabled else 0),
+            "# 本地屏显示效果：0=全黑屏 1=遮罩图片",
             "OverlayMode=%d" % self.overlay_mode,
-            "OverlayColor=%s" % self.overlay_color,
             "OverlayImage=%s" % self.overlay_image,
             "VirtualOutput=%s" % self.virtual_output,
             "VirtualWidth=%d" % self.virtual_width,

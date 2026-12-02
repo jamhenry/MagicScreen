@@ -21,3 +21,7 @@ desktop.ini
 __pycache__/
 *.pyc
 /linux/packaging/out/
+
+# 运行时辅助文件
+/MagicScreen.topology.txt
+/overlay.jpg

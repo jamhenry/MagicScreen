@@ -65,13 +65,13 @@ def run_selftest(cfg):
         add(False, "xrandr 查询", str(e))
 
     virt = xr.list_virtual(outs) if outs else []
-    add(bool(virt), "虚拟输出（实验功能需要）",
+    add(bool(virt), "虚拟输出（防护必需）",
         ", ".join(o.name for o in virt) if virt else "未检测到 VKMS/dummy 输出")
 
     from . import ddc
 
     have_ddc = ddc.available()
-    add(have_ddc, "ddcutil 已安装", "用于 DDC/CI 熄屏")
+    add(have_ddc, "ddcutil 已安装（可选）", "停止防护时用于唤醒显示器")
     if have_ddc:
         try:
             displays = ddc.detect()
@@ -88,17 +88,14 @@ def run_selftest(cfg):
     add(normalize_unlock_key(cfg.unlock_key) is not None,
         "解锁键配置", cfg.unlock_key)
     add(parse_hotkey(cfg.hotkey) is not None, "备用热键配置", cfg.hotkey)
-    if cfg.overlay_enabled:
-        method = "遮罩层：" + (
-            "图片" if cfg.overlay_mode == 1 else "纯色 " + cfg.overlay_color
-        )
-        lines.append("        物理屏遮蔽方式：%s" % method)
-        if cfg.overlay_mode == 1:
-            p = overlay_image_path(cfg.overlay_image)
-            add(p is not None and p.exists(), "遮罩图片",
-                str(p) if p is not None else "未配置")
-    else:
-        lines.append("        物理屏遮蔽方式：DDC 熄屏")
+    lines.append(
+        "        本地屏显示效果：%s"
+        % ("遮罩图片" if cfg.overlay_mode == 1 else "全黑屏")
+    )
+    if cfg.overlay_mode == 1:
+        p = overlay_image_path(cfg.overlay_image)
+        add(p is not None and p.exists(), "遮罩图片",
+            str(p) if p is not None else "未配置")
     add(not os.path.exists(str(SNAPSHOT_PATH)), "当前无遗留会话快照",
         "存在快照：说明上次未正常结束，启动时会自动恢复"
         if os.path.exists(str(SNAPSHOT_PATH)) else "无")

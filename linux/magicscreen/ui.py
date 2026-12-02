@@ -10,14 +10,12 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Pango
 
 from . import autostart
-from . import ddc
 from . import session as session_mod
 from . import virtual
 from . import xrandr as xr
 from .config import (
     CONFIG_DIR,
     hotkey_name,
-    normalize_color,
     normalize_unlock_key,
     overlay_image_path,
 )
@@ -149,7 +147,7 @@ class MainWindow(Gtk.Window):
         tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         tb.pack_start(self._label("MagicScreen 魔屏", "ms-title", wrap=False), False, False, 0)
         tb.pack_start(
-            self._label("Linux 实验版 · 仅支持 X11 会话（Wayland 请改用 Xorg）", "ms-sub"),
+            self._label("远程隐私屏 · 本地全黑或遮罩 · 仅支持 X11（Wayland 请改用 Xorg）", "ms-sub"),
             False, False, 0,
         )
         header.pack_start(tb, True, True, 0)
@@ -192,26 +190,11 @@ class MainWindow(Gtk.Window):
         outer.pack_start(bottom, False, False, 0)
 
     def _build_layout_card(self):
-        eb, box = self._card("显示方案")
-        self.radio_extend = Gtk.RadioButton.new_with_label(None, "扩展 + 物理屏遮蔽（推荐）")
-        self.radio_exclusive = Gtk.RadioButton.new_with_label_from_widget(
-            self.radio_extend, "独占虚拟屏（实验）"
-        )
-        self.radio_exclusive.connect("clicked", self._on_exclusive_clicked)
-        box.pack_start(self.radio_extend, False, False, 0)
+        eb, box = self._card("虚拟屏")
         box.pack_start(
             self._label(
-                "启用虚拟输出作为远程画面主屏，物理屏用 DDC 熄屏或遮罩层遮蔽；"
-                "未检测到虚拟输出时退化为仅 DDC 熄屏。",
-                "ms-desc",
-            ),
-            False, False, 0,
-        )
-        box.pack_start(self.radio_exclusive, False, False, 0)
-        box.pack_start(
-            self._label(
-                "关闭所有物理输出，仅虚拟屏工作（需要 VKMS/dummy 虚拟输出，"
-                "部分发行版/硬件不可用）。",
+                "开启防护后远程软件连接的是这块虚拟屏；物理屏保持点亮并被遮盖，"
+                "远程看不到本地画面。",
                 "ms-desc",
             ),
             False, False, 0,
@@ -240,74 +223,20 @@ class MainWindow(Gtk.Window):
         return eb
 
     def _build_display_card(self):
-        eb, box = self._card("屏显")
-        row = self._hbox()
-        row.pack_start(self._label("物理屏遮蔽", "ms-desc", wrap=False), False, False, 0)
-        self.hide_ddc_radio = Gtk.RadioButton.new_with_label(None, "熄屏（DDC）")
-        self.hide_overlay_radio = Gtk.RadioButton.new_with_label_from_widget(
-            self.hide_ddc_radio, "遮罩层"
-        )
-        self.hide_ddc_radio.connect("toggled", self._on_hide_method_toggled)
-        self.hide_overlay_radio.connect("clicked", self._on_hide_overlay_clicked)
-        row.pack_start(self.hide_ddc_radio, False, False, 6)
-        row.pack_start(self.hide_overlay_radio, False, False, 6)
-        box.pack_start(row, False, False, 0)
+        eb, box = self._card("本地屏幕")
         box.pack_start(
-            self._label(
-                "熄屏：显示器进入待机，最隐蔽。"
-                "遮罩层：物理屏显示纯色/图片（需图形界面会话，失败时自动回退熄屏）。",
-                "ms-desc",
-            ),
+            self._label("物理显示器上的效果，远程画面不受影响。", "ms-desc"),
             False, False, 0,
         )
-
-        # ---- DDC 参数 ----
-        self.ddc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.ddc_box.set_no_show_all(True)
-        cmd_row = self._hbox()
-        cmd_row.pack_start(self._label("关屏指令", "ms-desc", wrap=False), False, False, 0)
-        self.ddc_cmd_combo = Gtk.ComboBoxText()
-        self.ddc_cmd_combo.append_text("软关闭（D6=4，推荐）")
-        self.ddc_cmd_combo.append_text("硬关闭（D6=5）")
-        cmd_row.pack_start(self.ddc_cmd_combo, False, False, 0)
-        self.ddc_box.pack_start(cmd_row, False, False, 0)
-
-        sustain_row = self._hbox()
-        sustain_row.pack_start(
-            self._label("每隔 30 秒重申熄屏（防止显示器自行唤醒）"), True, True, 0
+        row = self._hbox()
+        self.black_radio = Gtk.RadioButton.new_with_label(None, "全黑屏")
+        self.image_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.black_radio, "遮罩图片"
         )
-        self.sustain_switch = Gtk.Switch()
-        self.sustain_switch.set_valign(Gtk.Align.CENTER)
-        sustain_row.pack_end(self.sustain_switch, False, False, 0)
-        self.ddc_box.pack_start(sustain_row, False, False, 0)
-
-        self.ddc_label = self._label("DDC 显示器：检测中…", "ms-desc")
-        self.ddc_box.pack_start(self.ddc_label, False, False, 0)
-        box.pack_start(self.ddc_box, False, False, 0)
-
-        # ---- 遮罩层参数 ----
-        self.overlay_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.overlay_box.set_no_show_all(True)
-        style_row = self._hbox()
-        style_row.pack_start(self._label("遮罩样式", "ms-desc", wrap=False), False, False, 0)
-        self.ov_solid_radio = Gtk.RadioButton.new_with_label(None, "纯色")
-        self.ov_image_radio = Gtk.RadioButton.new_with_label_from_widget(
-            self.ov_solid_radio, "图片"
-        )
-        self.ov_solid_radio.connect("toggled", self._on_overlay_style_toggled)
-        style_row.pack_start(self.ov_solid_radio, False, False, 6)
-        style_row.pack_start(self.ov_image_radio, False, False, 6)
-        self.overlay_box.pack_start(style_row, False, False, 0)
-
-        self.solid_row = self._hbox()
-        self.solid_row.set_no_show_all(True)
-        self.color_btn = Gtk.ColorButton()
-        self.color_btn.set_use_alpha(False)
-        self.solid_row.pack_start(self.color_btn, False, False, 0)
-        self.solid_row.pack_start(
-            self._label("本地屏幕显示该颜色", "ms-desc"), True, True, 0
-        )
-        self.overlay_box.pack_start(self.solid_row, False, False, 0)
+        self.black_radio.connect("toggled", self._on_overlay_style_toggled)
+        row.pack_start(self.black_radio, False, False, 6)
+        row.pack_start(self.image_radio, False, False, 6)
+        box.pack_start(row, False, False, 0)
 
         self.image_row = self._hbox()
         self.image_row.set_no_show_all(True)
@@ -322,18 +251,17 @@ class MainWindow(Gtk.Window):
         self.clear_img_btn.get_style_context().add_class("ms-ghost")
         self.clear_img_btn.connect("clicked", self._clear_overlay_image)
         self.image_row.pack_end(self.clear_img_btn, False, False, 0)
-        self.overlay_box.pack_start(self.image_row, False, False, 0)
+        box.pack_start(self.image_row, False, False, 0)
 
         prev_row = self._hbox()
-        self.preview_btn = Gtk.Button(label="预览遮罩 5 秒")
+        self.preview_btn = Gtk.Button(label="预览 5 秒")
         self.preview_btn.get_style_context().add_class("ms-ghost")
         self.preview_btn.connect("clicked", self._preview_overlay)
         prev_row.pack_start(self.preview_btn, False, False, 0)
         prev_row.pack_start(
             self._label("本地全屏预览，5 秒后自动消失", "ms-desc"), True, True, 0
         )
-        self.overlay_box.pack_start(prev_row, False, False, 0)
-        box.pack_start(self.overlay_box, False, False, 0)
+        box.pack_start(prev_row, False, False, 0)
         return eb
 
     def _build_unlock_card(self):
@@ -417,26 +345,14 @@ class MainWindow(Gtk.Window):
 
     def _sync_from_config(self):
         cfg = self.cfg
-        if cfg.topology_mode == 0:
-            self.radio_exclusive.set_active(True)
-        else:
-            self.radio_extend.set_active(True)
         self._select_combo(self.res_combo, "%dx%d" % (cfg.virtual_width, cfg.virtual_height))
         self._select_combo(self.refresh_combo, str(cfg.virtual_refresh))
-        if cfg.overlay_enabled:
-            self.hide_overlay_radio.set_active(True)
-        else:
-            self.hide_ddc_radio.set_active(True)
         if cfg.overlay_mode == 1:
-            self.ov_image_radio.set_active(True)
+            self.image_radio.set_active(True)
         else:
-            self.ov_solid_radio.set_active(True)
-        self.color_btn.set_rgba(self._rgba_from_hex(cfg.overlay_color))
+            self.black_radio.set_active(True)
         self.img_name_label.set_text(cfg.overlay_image or "未选择")
-        self._update_hide_panels()
         self._update_overlay_panels()
-        self.ddc_cmd_combo.set_active(1 if cfg.ddc_off_value == 5 else 0)
-        self.sustain_switch.set_active(cfg.sustain_off_extend)
         self.unlock_btn.set_label(cfg.unlock_key)
         self.press_spin.set_value(cfg.required_presses)
         self._select_combo(self.gap_combo, self._gap_text_for(cfg.max_gap_ms))
@@ -446,7 +362,6 @@ class MainWindow(Gtk.Window):
 
     def save_from_ui(self, toast=True):
         cfg = self.cfg
-        cfg.topology_mode = 0 if self.radio_exclusive.get_active() else 1
         try:
             w, h = self.res_combo.get_active_text().split("x")
             cfg.virtual_width, cfg.virtual_height = int(w), int(h)
@@ -456,17 +371,7 @@ class MainWindow(Gtk.Window):
             cfg.virtual_refresh = int(self.refresh_combo.get_active_text())
         except Exception:
             pass
-        cfg.overlay_enabled = self.hide_overlay_radio.get_active()
-        cfg.ddc_off_physical = not cfg.overlay_enabled
-        cfg.overlay_mode = 1 if self.ov_image_radio.get_active() else 0
-        c = self.color_btn.get_rgba()
-        cfg.overlay_color = "#%02X%02X%02X" % (
-            int(round(c.red * 255)),
-            int(round(c.green * 255)),
-            int(round(c.blue * 255)),
-        )
-        cfg.ddc_off_value = 5 if self.ddc_cmd_combo.get_active() == 1 else 4
-        cfg.sustain_off_extend = self.sustain_switch.get_active()
+        cfg.overlay_mode = 1 if self.image_radio.get_active() else 0
         cfg.required_presses = int(self.press_spin.get_value())
         gi = self.gap_combo.get_active()
         if 0 <= gi < len(self._gap_values):
@@ -507,40 +412,11 @@ class MainWindow(Gtk.Window):
             self.hotkey_btn.set_label(value)
 
     # ---- 遮罩层 ----
-    def _on_exclusive_clicked(self, *_):
-        if self.hide_overlay_radio.get_active():
-            self.hide_ddc_radio.set_active(True)
-            self.show_toast("独占布局会断开物理屏，遮蔽方式已改为 DDC 熄屏")
-
-    def _on_hide_overlay_clicked(self, *_):
-        if self.radio_exclusive.get_active():
-            self.radio_extend.set_active(True)
-            self.show_toast("遮罩层需要物理屏保持输出，已切换为扩展布局")
-
-    def _on_hide_method_toggled(self, *_):
-        self._update_hide_panels()
-
-    def _update_hide_panels(self):
-        overlay = self.hide_overlay_radio.get_active()
-        self.ddc_box.set_visible(not overlay)
-        self.overlay_box.set_visible(overlay)
-
     def _on_overlay_style_toggled(self, *_):
         self._update_overlay_panels()
 
     def _update_overlay_panels(self):
-        image = self.ov_image_radio.get_active()
-        self.solid_row.set_visible(not image)
-        self.image_row.set_visible(image)
-
-    def _rgba_from_hex(self, hexstr):
-        s = normalize_color(hexstr)
-        rgba = Gdk.RGBA()
-        rgba.red = int(s[1:3], 16) / 255.0
-        rgba.green = int(s[3:5], 16) / 255.0
-        rgba.blue = int(s[5:7], 16) / 255.0
-        rgba.alpha = 1.0
-        return rgba
+        self.image_row.set_visible(self.image_radio.get_active())
 
     def _pick_overlay_image(self, *_):
         dlg = Gtk.FileChooserDialog(
@@ -576,6 +452,7 @@ class MainWindow(Gtk.Window):
             except OSError:
                 pass
         self.cfg.overlay_image = dest.name
+        self.cfg.overlay_mode = 1
         self._sync_from_config()
         self.show_toast("遮罩图片已保存")
 
@@ -703,7 +580,6 @@ class MainWindow(Gtk.Window):
 
     def _refresh_env_labels_async(self, *_):
         self.virt_label.set_text("虚拟输出：检测中…")
-        self.ddc_label.set_text("DDC 显示器：检测中…")
         preferred = self.cfg.virtual_output
 
         def work():
@@ -713,42 +589,21 @@ class MainWindow(Gtk.Window):
                 GLib.idle_add(self._env_failed, str(e))
                 return
             v = virtual.find(outs, preferred)
-            have_ddc = ddc.available()
-            displays = []
-            if have_ddc:
-                try:
-                    displays = ddc.detect()
-                except Exception:
-                    displays = []
-            GLib.idle_add(self._env_done, v, have_ddc, displays)
+            GLib.idle_add(self._env_done, v)
 
         threading.Thread(target=work, daemon=True).start()
 
     def _env_failed(self, err):
         self.virt_label.set_text("无法读取显示输出：%s" % err)
-        self.ddc_label.set_text("DDC 显示器：未知")
         return False
 
-    def _env_done(self, v, have_ddc, displays):
+    def _env_done(self, v):
         if v is not None:
             state = "已连接" if v.active else "已连接，未启用"
             self.virt_label.set_text("虚拟输出：%s（%s）" % (v.name, state))
         else:
             self.virt_label.set_text(
-                "虚拟输出：未检测到（可加载 vkms 模块，或保持仅 DDC 熄屏）"
-            )
-        if not have_ddc:
-            self.ddc_label.set_text("DDC 显示器：ddcutil 未安装")
-        elif displays:
-            conns = ", ".join(
-                (d.connector or ("bus %s" % d.bus)) for d in displays
-            )
-            self.ddc_label.set_text(
-                "DDC 显示器：%d 台（%s）" % (len(displays), conns)
-            )
-        else:
-            self.ddc_label.set_text(
-                "DDC 显示器：未检测到（检查 i2c 权限：sudo usermod -aG i2c $USER）"
+                "虚拟输出：未检测到（请加载 vkms 模块或配置 dummy 驱动）"
             )
         return False
 

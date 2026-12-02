@@ -7,7 +7,7 @@ from .config import AUTOSTART_PATH
 _DESKTOP = """[Desktop Entry]
 Type=Application
 Name=MagicScreen 魔屏
-Comment=远程控制时熄屏防窥
+Comment=远程控制时遮盖本地屏幕防窥
 Exec={exe} --minimized
 Icon=magicscreen
 Terminal=false

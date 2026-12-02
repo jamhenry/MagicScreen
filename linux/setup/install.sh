@@ -56,11 +56,10 @@ check() { command -v "$1" >/dev/null 2>&1 || { echo "  缺少: $1"; MISSING=1; }
 python3 -c "import gi" 2>/dev/null || { echo "  缺少: python3-gi / gir1.2-gtk-3.0"; MISSING=1; }
 python3 -c "import Xlib" 2>/dev/null || { echo "  缺少: python3-xlib"; MISSING=1; }
 check xrandr
-check ddcutil
 if [ "$MISSING" = 1 ]; then
   echo
   echo "Debian/Ubuntu 安装依赖："
-  echo "  sudo apt install python3-gi gir1.2-gtk-3.0 python3-xlib x11-xserver-utils ddcutil"
+  echo "  sudo apt install python3-gi gir1.2-gtk-3.0 python3-xlib x11-xserver-utils"
   echo "可选托盘库：sudo apt install gir1.2-ayatanaappindicator3-0.1"
 fi
 

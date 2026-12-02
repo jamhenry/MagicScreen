@@ -16,6 +16,7 @@ from .log import log
 
 
 def _wake_ddc():
+    # 历史遗留保险：极少数环境下曾用 DDC 熄屏，停止时顺手唤醒
     if not ddc.available():
         return
     try:
@@ -57,15 +58,13 @@ class Session:
         self.detail = "未在防护"
         self.started_at = None
         self.on_change = None        # callable(state, status_text)
-        self.ddc_displays = []
         self.virtual_applied = False
         self.virtual_name = ""
+        self.physical_count = 0
         self.overlay = None          # ShieldOverlayHost（GUI 模式由 app 注入）
         self._lock = threading.RLock()
         self._watchdog = None
         self._stop_evt = threading.Event()
-        self._ddc_timer = 0
-        self._ddc_retry = 0
         self._virt_fail = 0
 
     # ---- 对外 ----
@@ -82,7 +81,7 @@ class Session:
                 return False, "无法连接 X11（DISPLAY 不可用）或缺少 xrandr"
             self.state = "starting"
             self._notify()
-            log("开始开启防护：TopologyMode=%d" % cfg.topology_mode)
+            log("开始开启防护")
 
             # 遗留快照 = 上次异常退出，先恢复再继续
             if os.path.exists(str(SNAPSHOT_PATH)):
@@ -111,6 +110,15 @@ class Session:
                     "无法控制显示输出。请改用 Xorg 会话。"
                 )
 
+            virt = virtual.find(outs, cfg.virtual_output)
+            if virt is None:
+                self._reset()
+                return False, (
+                    "未找到虚拟输出（Virtual-*/DUMMY*/vkms）。"
+                    "请先启用 VKMS 或 dummy 虚拟显示："
+                    "sudo modprobe vkms"
+                )
+
             snap = xr.make_snapshot(outs, raw=xr.query_raw())
             try:
                 xr.save_snapshot(snap)
@@ -119,93 +127,41 @@ class Session:
                 return False, "无法保存布局快照：%s" % e
 
             notes = []
-            self.virtual_applied = False
-            self.virtual_name = ""
-            virt = virtual.find(outs, cfg.virtual_output)
-            physical = [
-                o for o in outs
-                if o.connected and not xr.is_virtual_name(o.name)
-            ]
+            mode, err = virtual.enable(
+                outs, virt.name,
+                cfg.virtual_width, cfg.virtual_height, cfg.virtual_refresh,
+            )
+            if err:
+                try:
+                    os.remove(str(SNAPSHOT_PATH))
+                except OSError:
+                    pass
+                self._reset()
+                return False, "虚拟屏启用失败：%s" % err
+            self.virtual_applied = True
+            self.virtual_name = virt.name
+            self._virt_fail = 0
+            notes.append("虚拟屏 %s（%s）" % (virt.name, mode))
 
-            if cfg.topology_mode == 0:
-                # 独占虚拟屏（实验）：虚拟输出开为主屏，其余物理输出全部关闭
-                if virt is None:
-                    notes.append("未找到虚拟输出（Virtual-*/DUMMY*），已降级为扩展 + DDC 方案")
-                else:
-                    mode, err = virtual.enable(
-                        outs, virt.name,
-                        cfg.virtual_width, cfg.virtual_height, cfg.virtual_refresh,
-                    )
-                    if err:
-                        notes.append("独占模式启用虚拟屏失败：%s，已降级" % err)
-                    else:
-                        self.virtual_applied = True
-                        self.virtual_name = virt.name
-                        for o in physical:
-                            xr.run_xrandr(["--output", o.name, "--off"])
-                        notes.append("独占虚拟屏 %s（%s）" % (virt.name, mode))
+            # 物理屏保持点亮并右移，供遮罩层覆盖
+            self.physical_count = self._place_physical(outs, virt.name, cfg.virtual_width)
+            if self.physical_count == 0:
+                notes.append("物理屏未点亮（检查显示器电源/信号线）")
 
-            if cfg.topology_mode == 1 or not self.virtual_applied:
-                if virt is not None and not self.virtual_applied:
-                    mode, err = virtual.enable(
-                        outs, virt.name,
-                        cfg.virtual_width, cfg.virtual_height, cfg.virtual_refresh,
-                    )
-                    if err:
-                        notes.append("虚拟屏启用失败：%s" % err)
-                    else:
-                        self.virtual_applied = True
-                        self.virtual_name = virt.name
-                        for o in physical:
-                            if o.active:
-                                xr.run_xrandr(
-                                    ["--output", o.name, "--pos",
-                                     "%dx0" % cfg.virtual_width]
-                                )
-                        notes.append("扩展虚拟屏 %s（%s）" % (virt.name, mode))
-                elif virt is None:
-                    notes.append("未检测到虚拟输出，仅执行 DDC 熄屏")
-
-            # 物理屏遮罩层（遮罩模式下替代 DDC 熄屏；需要图形界面会话）
-            ddc_fallback = False
-            if cfg.overlay_enabled:
-                if not self.virtual_applied:
-                    notes.append("未启用虚拟屏，遮罩层无效，已改用 DDC 熄屏")
-                    ddc_fallback = True
-                elif self.overlay is None:
-                    notes.append("遮罩层需要图形界面会话，命令行模式已改用 DDC 熄屏")
-                    ddc_fallback = True
-                else:
-                    ov_ok, ov_msg = self.overlay.show(cfg)
-                    notes.append(ov_msg)
-                    if not ov_ok:
-                        notes.append("遮罩层失败，已回退 DDC 熄屏")
-                        ddc_fallback = True
-
-            # DDC 熄屏
-            self.ddc_displays = []
-            self._ddc_timer = 0
-            self._ddc_retry = 0
-            if cfg.ddc_off_physical or ddc_fallback:
-                if not ddc.available():
-                    notes.append("未安装 ddcutil，跳过 DDC 熄屏")
-                else:
-                    displays = ddc.detect()
-                    if not displays:
-                        notes.append(
-                            "未检测到 DDC 显示器（检查 i2c 权限："
-                            "sudo usermod -aG i2c $USER 后重新登录）"
-                        )
-                    else:
-                        self.ddc_displays = displays
-                        for d, ok, msg in ddc.power_off(displays, cfg.ddc_off_value):
-                            name = d.connector or ("bus %s" % d.bus)
-                            notes.append("%s %s" % (name, "已熄屏" if ok else "熄屏失败：" + msg))
+            # 本地遮罩：全黑 / 图片
+            if self.overlay is None:
+                notes.append("命令行模式无法显示遮罩（请用图形界面开启）")
+            elif self.physical_count > 0:
+                ov_ok, ov_msg = self.overlay.show(cfg)
+                notes.append(ov_msg)
+                if not ov_ok:
+                    notes.append("遮罩层失败：物理屏将显示桌面内容")
+            else:
+                notes.append("无物理屏需要遮罩")
 
             self.started_at = time.time()
             self.state = "active"
             self.detail = "；".join(notes) if notes else "已开启（无附加操作）"
-            self._virt_fail = 0
             self._start_watchdog(cfg)
             log("防护已开启：%s" % self.detail)
             self._notify()
@@ -249,11 +205,7 @@ class Session:
             else:
                 notes.append("未找到布局快照，未恢复")
 
-            # 恢复后再唤醒显示器
-            if ddc.available():
-                displays = self.ddc_displays or ddc.detect()
-                for d in displays:
-                    ddc.set_power(d, 1)
+            _wake_ddc()
 
             self._join_watchdog()
             self._reset()
@@ -274,12 +226,34 @@ class Session:
         return self.detail
 
     # ---- 内部 ----
+    def _place_physical(self, outs, virt_name, right_x):
+        """点亮已连接的物理屏并依次排到虚拟屏右侧；返回物理屏数量。"""
+        count = 0
+        x = right_x
+        for o in outs:
+            if not o.connected or o.name == virt_name:
+                continue
+            if xr.is_virtual_name(o.name):
+                continue
+            if o.active:
+                xr.run_xrandr(["--output", o.name, "--pos", "%dx0" % x])
+                count += 1
+            else:
+                # 已连接但未点亮：先点亮（对齐 Windows 的 ForceExtend）
+                ok, _ = xr.run_xrandr(
+                    ["--output", o.name, "--auto", "--pos", "%dx0" % x]
+                )
+                if ok:
+                    count += 1
+            x += o.width or 1920
+        return count
+
     def _reset(self):
         self.state = "idle"
         self.started_at = None
         self.virtual_applied = False
         self.virtual_name = ""
-        self.ddc_displays = []
+        self.physical_count = 0
         self.detail = "未在防护"
 
     def _notify(self):
@@ -315,27 +289,8 @@ class Session:
             return
 
         # 遮罩层：重申置顶（全屏应用/切工作区可能把它压下去）
-        if cfg.overlay_enabled and self.overlay is not None and self.overlay.visible:
+        if self.overlay is not None and self.overlay.visible:
             self.overlay.reassert()
-
-        # DDC 周期重申（部分显示器会自行唤醒）
-        self._ddc_timer += 5
-        if (
-            cfg.ddc_off_physical
-            and cfg.sustain_off_extend
-            and self._ddc_timer >= cfg.sustain_interval_sec
-        ):
-            self._ddc_timer = 0
-            displays = self.ddc_displays
-            if not displays and ddc.available():
-                self._ddc_retry += 1
-                if self._ddc_retry >= 6:  # 约 30 秒重试一次
-                    self._ddc_retry = 0
-                    displays = ddc.detect()
-                    self.ddc_displays = displays
-            if displays:
-                for d in displays:
-                    ddc.set_power(d, cfg.ddc_off_value)
 
         if not self.virtual_applied:
             return
@@ -364,12 +319,9 @@ class Session:
             else:
                 self.virtual_applied = True
                 self._virt_fail = 0
-            return
-
-        if cfg.topology_mode == 0:
-            for o in outs:
-                if o.connected and o.active and not xr.is_virtual_name(o.name):
-                    xr.run_xrandr(["--output", o.name, "--off"])
+                self.physical_count = self._place_physical(
+                    outs, self.virtual_name, cfg.virtual_width
+                )
 
 
 current = Session()

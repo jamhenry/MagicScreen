@@ -1,7 +1,7 @@
 // ============================================================================
 //  RemoteSession —— 远程模式状态机
-//  启动：快照 → 插虚拟屏 → 等激活 → 应用拓扑 → DDC 熄物理屏 → 看门狗
-//  停止：拔虚拟屏 → 还原快照 → 唤醒物理屏
+//  启动：快照 → 插虚拟屏 → 等激活 → 应用扩展拓扑 → 遮罩层 → 看门狗
+//  停止：隐藏遮罩 → 拔虚拟屏 → 还原快照
 //  崩溃：EmergencyRestore（还原快照 + 唤醒）与下次启动的陈旧快照自愈
 // ============================================================================
 
@@ -29,11 +29,8 @@ public class RemoteSession
     volatile bool pingRunning;
     volatile bool stopRequested;
     int pingFailures;
-    int reassertFailures;
     Timer watchdog;
-    List<PhysicalMonitor> ddcHandles = new List<PhysicalMonitor>();
     bool topologyApplied;
-    bool currentExclusive;
     int tickCounter;
     object gate = new object();
 
@@ -167,30 +164,7 @@ public class RemoteSession
                 return false;
             }
 
-            bool exclusive = c.TopologyMode == 0 && !c.OverlayEnabled;
-
-            if (c.DdcOffPhysical && exclusive && ddcHandles.Count == 0)
-            {
-                ddcHandles = Ddc.Collect(VirtualGdiSet(vd.GdiName));
-                int n = Ddc.PowerOffAll(ddcHandles, c.DdcOffValue);
-                Log.Write("DDC 熄屏（独占前）：" + n + "/" + ddcHandles.Count);
-            }
-
-            bool ok;
-            if (exclusive)
-            {
-                ok = DisplayTopo.ApplyVirtualOnly(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
-                if (!ok)
-                {
-                    Log.Write("独占拓扑失败，降级为扩展+DDC：" + d);
-                    ok = DisplayTopo.ApplyExtend(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
-                    if (ok) exclusive = false;
-                }
-            }
-            else
-            {
-                ok = DisplayTopo.ApplyExtend(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
-            }
+            bool ok = DisplayTopo.ApplyExtend(vd, c.ResWidth, c.ResHeight, c.Refresh, out d);
             if (!ok)
             {
                 error = "配置显示拓扑失败：" + d;
@@ -199,28 +173,17 @@ public class RemoteSession
                 return false;
             }
             topologyApplied = true;
-            currentExclusive = exclusive;
-            Log.Write("拓扑已应用（" + (exclusive ? "独占" : "扩展") + "）：" + d);
-
-            // 扩展模式：拓扑变化后 GDI 名可能已变，重新收集 DDC 句柄并熄屏
-            // 独占模式：物理输出已断开，DDC 不可达，沿用拓扑前的熄屏结果
-            if (c.DdcOffPhysical && (!exclusive || ddcHandles.Count == 0))
-            {
-                Ddc.DestroyAll(ddcHandles);
-                Thread.Sleep(600);
-                ddcHandles = Ddc.Collect(CurrentVirtualGdiSet());
-                int n = Ddc.PowerOffAll(ddcHandles, c.DdcOffValue);
-                Log.Write("DDC 熄屏（拓扑后）：" + n + "/" + ddcHandles.Count);
-                if (ddcHandles.Count == 0)
-                    Log.Write("警告：未找到物理显示器 DDC 句柄（不支持 DDC/CI，或切换期间暂时无法通讯）");
-            }
+            Log.Write("拓扑已应用（扩展）：" + d);
 
             DisplayInfo now = DisplayTopo.FindVirtualDisplay(3000);
             VirtualGdi = now != null ? now.GdiName : vd.GdiName;
 
-            // 遮罩层：盖住所有物理屏（虚拟屏除外），本地只能看到纯色/图片
-            if (c.OverlayEnabled)
-                ShieldOverlay.Show(c, CurrentVirtualGdiSet());
+            // 遮罩层：盖住所有物理屏（虚拟屏除外），本地只能看到全黑/图片
+            ShieldOverlay.Show(c, CurrentVirtualGdiSet());
+
+            int phys = 0;
+            foreach (DisplayInfo di in DisplayTopo.GetActiveDisplays())
+                if (!di.IsVirtual) phys++;
 
             tickCounter = 0;
             watchdog = new Timer(WatchdogTick, null, 500, 500);
@@ -229,8 +192,9 @@ public class RemoteSession
             {
                 CurrentState = State.Active;
                 StatusText = "虚拟屏 " + c.ResWidth + "x" + c.ResHeight + "@" + c.Refresh
-                    + " · " + (exclusive ? "物理屏已断开"
-                        : (c.OverlayEnabled ? "物理屏已遮蔽" : "物理屏已扩展并熄屏"));
+                    + " · " + (phys > 0
+                        ? (c.OverlayMode == 1 ? "物理屏已遮罩" : "物理屏已全黑")
+                        : "物理屏未点亮");
             }
             RaiseChanged();
             Log.Write("远程模式已启动");
@@ -287,7 +251,7 @@ public class RemoteSession
             topologyApplied = false;
 
             Thread.Sleep(400);
-            Ddc.DestroyAll(ddcHandles);
+            // 老版本可能把显示器 DDC 关过电源，顺手唤醒一次
             Ddc.WakePhysicalMonitors(3);
             Log.Write("远程模式已停止");
         }
@@ -337,7 +301,6 @@ public class RemoteSession
                 DisplayTopo.DeleteSnapshot();
             }
             topologyApplied = false;
-            Ddc.DestroyAll(ddcHandles);
             Ddc.WakePhysicalMonitors(2);
         }
         catch (Exception ex)
@@ -406,65 +369,28 @@ public class RemoteSession
                 }
                 VirtualGdi = vd.GdiName;
 
-                if (currentExclusive)
+                bool phys = false;
+                foreach (DisplayInfo di in DisplayTopo.GetActiveDisplays())
+                    if (!di.IsVirtual) { phys = true; break; }
+
+                // 扩展模式：虚拟屏必须保持主屏 (0,0)，物理屏必须仍有活动输出（遮罩才有处可盖）
+                if (vd.X != 0 || vd.Y != 0)
                 {
-                    // 独占模式下不应存在其他活动输出；被系统/其他软件拉回时重新独占
-                    bool extra = false;
-                    foreach (DisplayInfo di in DisplayTopo.GetActiveDisplays())
-                        if (!di.IsVirtual) { extra = true; break; }
-                    if (extra)
-                    {
-                        Log.Write("看门狗：检测到物理输出重新出现，恢复独占拓扑");
-                        string d;
-                        if (DisplayTopo.ApplyVirtualOnly(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d))
-                            reassertFailures = 0;
-                        else if (++reassertFailures >= 3)
-                        {
-                            Log.Write("看门狗：独占拓扑恢复失败，自动停止：" + d);
-                            StopAsync();
-                            return;
-                        }
-                    }
-                    else reassertFailures = 0;
-                }
-                else if (vd.X != 0 || vd.Y != 0)
-                {
-                    // 扩展模式：虚拟屏必须保持主屏 (0,0)
                     Log.Write("看门狗：虚拟屏不再是主屏，重新设置扩展");
+                    string d;
+                    DisplayTopo.ApplyExtend(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d);
+                }
+                else if (!phys && tickCounter % 20 == 0)
+                {
+                    Log.Write("看门狗：物理屏不在活动拓扑中，重新扩展");
                     string d;
                     DisplayTopo.ApplyExtend(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d);
                 }
             }
 
             // 遮罩层：定期重申覆盖范围与置顶层（Win+D 等可能把它压下）
-            if (cfg != null && cfg.OverlayEnabled && tickCounter % 4 == 0)
+            if (cfg != null && tickCounter % 4 == 0)
                 ShieldOverlay.Reassert();
-
-            // 扩展模式 + DDC：物理屏仍是活动输出，定期重申熄屏
-            if (cfg != null && cfg.DdcOffPhysical && !currentExclusive && ddcHandles.Count > 0
-                && cfg.SustainOffExtend && tickCounter % 6 == 0)
-            {
-                int n = Ddc.PowerOffAll(ddcHandles, cfg.DdcOffValue);
-                if (n == 0)
-                {
-                    // 句柄可能随显示变化失效，重新收集一次
-                    Ddc.DestroyAll(ddcHandles);
-                    ddcHandles = Ddc.Collect(CurrentVirtualGdiSet());
-                    Ddc.PowerOffAll(ddcHandles, cfg.DdcOffValue);
-                }
-            }
-            // 扩展模式下启动时 DDC 句柄没收齐（拓扑切换期间通讯间歇不可用）：
-            // 每 ~30 秒重试一次，一旦恢复立即熄屏
-            else if (cfg != null && cfg.DdcOffPhysical && !currentExclusive
-                && ddcHandles.Count == 0 && tickCounter % 60 == 0)
-            {
-                ddcHandles = Ddc.Collect(CurrentVirtualGdiSet());
-                if (ddcHandles.Count > 0)
-                {
-                    int n = Ddc.PowerOffAll(ddcHandles, cfg.DdcOffValue);
-                    Log.Write("DDC 补熄屏：" + n + "/" + ddcHandles.Count);
-                }
-            }
         }
         catch (Exception ex)
         {
@@ -475,13 +401,6 @@ public class RemoteSession
     // ------------------------------------------------------------------
     //  集合辅助
     // ------------------------------------------------------------------
-    static HashSet<string> VirtualGdiSet(string gdi)
-    {
-        HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrEmpty(gdi)) set.Add(gdi);
-        return set;
-    }
-
     HashSet<string> CurrentVirtualGdiSet()
     {
         HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

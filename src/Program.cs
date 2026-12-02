@@ -22,6 +22,7 @@ static class Program
         bool minimized = false;
         bool exitWhenDone = false;
         bool selftest = false;
+        bool dumpTopo = false;
         int testSecs = 0;
         int previewSecs = 0;
         string applyPresets = null;
@@ -30,6 +31,7 @@ static class Program
             if (a == "--minimized") minimized = true;
             else if (a == "--exit") exitWhenDone = true;
             else if (a == "--selftest") selftest = true;
+            else if (a == "--dump-topology") dumpTopo = true;
             else if (a == "--test") testSecs = 15;
             else if (a.StartsWith("--test="))
             {
@@ -55,6 +57,11 @@ static class Program
         if (selftest)
         {
             Environment.ExitCode = SelfTest.Run();
+            return;
+        }
+        if (dumpTopo)
+        {
+            Environment.ExitCode = SelfTest.DumpTopology();
             return;
         }
         if (previewSecs > 0)
@@ -109,7 +116,7 @@ static class Program
     static void RunOverlayPreview(Config cfg, int seconds)
     {
         Log.Write("遮罩预览：" + seconds + " 秒，"
-            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
+            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "全黑"));
         using (Form host = new Form())
         {
             host.ShowInTaskbar = false;
@@ -934,8 +941,8 @@ public static class SelfTest
             lines.Add("MagicScreen 自检 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             lines.Add("程序目录：" + Config.DirPath);
             lines.Add("配置：分辨率 " + cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
-                + "，拓扑=" + (cfg.TopologyMode == 0 ? "独占" : "扩展")
-                + "，热键=" + cfg.Hotkey + "，DDC=" + cfg.DdcOffPhysical
+                + "，效果=" + (cfg.OverlayMode == 1 ? "遮罩图片" : "全黑屏")
+                + "，热键=" + cfg.Hotkey
                 + "，解锁键=" + cfg.UnlockKey + "×" + cfg.RequiredPresses);
 
             HotkeyDef hk;
@@ -971,12 +978,13 @@ public static class SelfTest
 
             lines.Add("活动显示器：");
             lines.Add(DisplayTopo.DescribeDisplays());
+            lines.Add("全部路径：");
+            lines.Add(DisplayTopo.DumpAllPaths());
 
             string d;
             bool rt = DisplayTopo.SnapshotRoundtrip(out d);
             lines.Add("快照往返：" + d);
             if (!rt) allOk = false;
-
             List<PhysicalMonitor> pm = Ddc.Collect(null);
             lines.Add("DDC 物理显示器：" + pm.Count + " 台");
             Ddc.DestroyAll(pm);
@@ -998,5 +1006,28 @@ public static class SelfTest
         }
         catch { }
         return allOk ? 0 : 1;
+    }
+
+    // 显示拓扑诊断：写 MagicScreen.topology.txt（含未激活路径）
+    public static int DumpTopology()
+    {
+        try
+        {
+            List<string> lines = new List<string>();
+            lines.Add("MagicScreen 显示拓扑 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            lines.Add("活动显示器：");
+            lines.Add(DisplayTopo.DescribeDisplays());
+            lines.Add("全部路径：");
+            lines.Add(DisplayTopo.DumpAllPaths());
+            File.WriteAllLines(Path.Combine(Config.DirPath, "MagicScreen.topology.txt"),
+                lines.ToArray(), new System.Text.UTF8Encoding(false));
+            Log.Write("拓扑诊断已写入 MagicScreen.topology.txt");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            try { Log.Write("拓扑诊断失败：" + ex.Message); } catch { }
+            return 1;
+        }
     }
 }

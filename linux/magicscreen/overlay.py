@@ -1,9 +1,9 @@
 """物理屏遮罩层（Linux，X11 + GTK3）。
 
 远程防护期间为每块物理显示器创建全屏置顶窗口（主屏通常是虚拟屏，跳过）：
-- 纯色：OverlayColor（默认纯黑）
-- 图片：OverlayImage（存放在配置目录），先铺底色再等比铺满（cover），
-  图片透明区域会被底色填住，不会透出桌面。
+- 全黑屏：纯黑铺底
+- 图片：OverlayImage（存放在配置目录），先铺黑底再等比铺满（cover），
+  图片透明区域被黑底填住，不会透出桌面。
 
 GTK 窗口只能在其主循环线程创建/销毁：会话在工作线程调用 show()/hide() 时，
 经 GLib.idle_add 封送并等待完成。
@@ -11,7 +11,7 @@ GTK 窗口只能在其主循环线程创建/销毁：会话在工作线程调用
 
 import threading
 
-from .config import normalize_color, overlay_image_path
+from .config import overlay_image_path
 from .log import log
 
 try:
@@ -27,21 +27,14 @@ except Exception:  # 无 GTK 时模块仍可被导入（命令行模式）
     _HAVE_GTK = False
 
 
-def _parse_color(hexstr):
-    s = normalize_color(hexstr)
-    return (
-        int(s[1:3], 16) / 255.0,
-        int(s[3:5], 16) / 255.0,
-        int(s[5:7], 16) / 255.0,
-    )
-
-
 class ShieldOverlayHost:
     def __init__(self):
         self._wins = []
         self._visible = False
-        self._color = (0.0, 0.0, 0.0)
         self._pixbuf = None
+        self._cfg = None
+        self._skip_primary = True
+        self._key = ""
 
     @property
     def available(self):
@@ -91,9 +84,22 @@ class ShieldOverlayHost:
         GLib.idle_add(self._idle_reassert)
 
     # ---- GTK 主线程内部 ----
+    @staticmethod
+    def _monitor_key():
+        try:
+            display = Gdk.Display.get_default()
+            if display is None:
+                return ""
+            parts = []
+            for i in range(display.get_n_monitors()):
+                g = display.get_monitor(i).get_geometry()
+                parts.append("%d:%dx%d+%d+%d" % (i, g.width, g.height, g.x, g.y))
+            return ";".join(parts)
+        except Exception:
+            return ""
+
     def _create(self, cfg, skip_primary=True):
         self._destroy()
-        color = _parse_color(cfg.overlay_color)
         pixbuf = None
         image_name = cfg.overlay_image
         if cfg.overlay_mode == 1 and image_name:
@@ -102,9 +108,9 @@ class ShieldOverlayHost:
                 try:
                     pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
                 except Exception as e:
-                    log("遮罩图片加载失败：%s（回退纯色）" % e)
+                    log("遮罩图片加载失败：%s（回退全黑）" % e)
             else:
-                log("遮罩图片不存在：%s（回退纯色）" % path)
+                log("遮罩图片不存在：%s（回退全黑）" % path)
 
         wins = []
         try:
@@ -148,21 +154,19 @@ class ShieldOverlayHost:
             return False, "遮罩层创建失败：%s" % e
 
         self._wins = wins
-        self._color = color
         self._pixbuf = pixbuf
+        self._cfg = cfg
+        self._skip_primary = skip_primary
+        self._key = self._monitor_key()
         self._visible = True
-        kind = (
-            "图片 %s" % image_name
-            if pixbuf is not None
-            else "纯色 %s" % normalize_color(cfg.overlay_color)
-        )
+        kind = "图片 %s" % image_name if pixbuf is not None else "全黑"
         log("遮罩层：%s（%d 块物理屏）" % (kind, len(wins)))
         return True, "遮罩层：%s（%d 块物理屏）" % (kind, len(wins))
 
     def _on_draw(self, area, cr):
         alloc = area.get_allocation()
         w, h = alloc.width, alloc.height
-        cr.set_source_rgb(*self._color)
+        cr.set_source_rgb(0.0, 0.0, 0.0)
         cr.paint()
         pb = self._pixbuf
         if pb is None:
@@ -186,6 +190,7 @@ class ShieldOverlayHost:
         self._wins = []
         self._visible = False
         self._pixbuf = None
+        self._key = ""
         for w in wins:
             try:
                 w.destroy()
@@ -201,6 +206,10 @@ class ShieldOverlayHost:
 
     def _idle_reassert(self):
         if not self._visible:
+            return False
+        # 显示器布局变了（会话中重新启用虚拟屏等）：按新布局重建
+        if self._cfg is not None and self._monitor_key() != self._key:
+            self._create(self._cfg, self._skip_primary)
             return False
         for w in self._wins:
             try:
