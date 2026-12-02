@@ -1,6 +1,7 @@
 """GTK3 设置窗口、按键录制对话框、连按进度浮层。"""
 
 import os
+import shutil
 import threading
 import gi
 
@@ -13,7 +14,13 @@ from . import ddc
 from . import session as session_mod
 from . import virtual
 from . import xrandr as xr
-from .config import hotkey_name, normalize_unlock_key
+from .config import (
+    CONFIG_DIR,
+    hotkey_name,
+    normalize_color,
+    normalize_unlock_key,
+    overlay_image_path,
+)
 from .log import log
 
 PRESETS = [
@@ -186,14 +193,14 @@ class MainWindow(Gtk.Window):
 
     def _build_layout_card(self):
         eb, box = self._card("显示方案")
-        self.radio_extend = Gtk.RadioButton.new_with_label(None, "扩展 + DDC 熄屏（推荐）")
+        self.radio_extend = Gtk.RadioButton.new_with_label(None, "扩展 + 物理屏遮蔽（推荐）")
         self.radio_exclusive = Gtk.RadioButton.new_with_label_from_widget(
             self.radio_extend, "独占虚拟屏（实验）"
         )
         box.pack_start(self.radio_extend, False, False, 0)
         box.pack_start(
             self._label(
-                "启用虚拟输出作为远程画面主屏，物理屏用 DDC/CI 熄屏；"
+                "启用虚拟输出作为远程画面主屏，物理屏用 DDC 熄屏或遮罩层遮蔽；"
                 "未检测到虚拟输出时退化为仅 DDC 熄屏。",
                 "ms-desc",
             ),
@@ -234,33 +241,97 @@ class MainWindow(Gtk.Window):
     def _build_display_card(self):
         eb, box = self._card("屏显")
         row = self._hbox()
-        row.pack_start(
-            self._label("使用 DDC/CI 关闭物理显示器"), True, True, 0
+        row.pack_start(self._label("物理屏遮蔽", "ms-desc", wrap=False), False, False, 0)
+        self.hide_ddc_radio = Gtk.RadioButton.new_with_label(None, "熄屏（DDC）")
+        self.hide_overlay_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.hide_ddc_radio, "遮罩层"
         )
-        self.ddc_switch = Gtk.Switch()
-        self.ddc_switch.set_valign(Gtk.Align.CENTER)
-        row.pack_end(self.ddc_switch, False, False, 0)
+        self.hide_ddc_radio.connect("toggled", self._on_hide_method_toggled)
+        row.pack_start(self.hide_ddc_radio, False, False, 6)
+        row.pack_start(self.hide_overlay_radio, False, False, 6)
         box.pack_start(row, False, False, 0)
+        box.pack_start(
+            self._label(
+                "熄屏：显示器进入待机，最隐蔽。"
+                "遮罩层：物理屏显示纯色/图片（需图形界面会话，失败时自动回退熄屏）。",
+                "ms-desc",
+            ),
+            False, False, 0,
+        )
 
+        # ---- DDC 参数 ----
+        self.ddc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.ddc_box.set_no_show_all(True)
         cmd_row = self._hbox()
         cmd_row.pack_start(self._label("关屏指令", "ms-desc", wrap=False), False, False, 0)
         self.ddc_cmd_combo = Gtk.ComboBoxText()
         self.ddc_cmd_combo.append_text("软关闭（D6=4，推荐）")
         self.ddc_cmd_combo.append_text("硬关闭（D6=5）")
         cmd_row.pack_start(self.ddc_cmd_combo, False, False, 0)
-        box.pack_start(cmd_row, False, False, 0)
+        self.ddc_box.pack_start(cmd_row, False, False, 0)
 
-        row2 = self._hbox()
-        row2.pack_start(
+        sustain_row = self._hbox()
+        sustain_row.pack_start(
             self._label("每隔 30 秒重申熄屏（防止显示器自行唤醒）"), True, True, 0
         )
         self.sustain_switch = Gtk.Switch()
         self.sustain_switch.set_valign(Gtk.Align.CENTER)
-        row2.pack_end(self.sustain_switch, False, False, 0)
-        box.pack_start(row2, False, False, 0)
+        sustain_row.pack_end(self.sustain_switch, False, False, 0)
+        self.ddc_box.pack_start(sustain_row, False, False, 0)
 
         self.ddc_label = self._label("DDC 显示器：检测中…", "ms-desc")
-        box.pack_start(self.ddc_label, False, False, 0)
+        self.ddc_box.pack_start(self.ddc_label, False, False, 0)
+        box.pack_start(self.ddc_box, False, False, 0)
+
+        # ---- 遮罩层参数 ----
+        self.overlay_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.overlay_box.set_no_show_all(True)
+        style_row = self._hbox()
+        style_row.pack_start(self._label("遮罩样式", "ms-desc", wrap=False), False, False, 0)
+        self.ov_solid_radio = Gtk.RadioButton.new_with_label(None, "纯色")
+        self.ov_image_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.ov_solid_radio, "图片"
+        )
+        self.ov_solid_radio.connect("toggled", self._on_overlay_style_toggled)
+        style_row.pack_start(self.ov_solid_radio, False, False, 6)
+        style_row.pack_start(self.ov_image_radio, False, False, 6)
+        self.overlay_box.pack_start(style_row, False, False, 0)
+
+        self.solid_row = self._hbox()
+        self.solid_row.set_no_show_all(True)
+        self.color_btn = Gtk.ColorButton()
+        self.color_btn.set_use_alpha(False)
+        self.solid_row.pack_start(self.color_btn, False, False, 0)
+        self.solid_row.pack_start(
+            self._label("本地屏幕显示该颜色", "ms-desc"), True, True, 0
+        )
+        self.overlay_box.pack_start(self.solid_row, False, False, 0)
+
+        self.image_row = self._hbox()
+        self.image_row.set_no_show_all(True)
+        self.pick_img_btn = Gtk.Button(label="选择图片…")
+        self.pick_img_btn.get_style_context().add_class("ms-ghost")
+        self.pick_img_btn.connect("clicked", self._pick_overlay_image)
+        self.image_row.pack_start(self.pick_img_btn, False, False, 0)
+        self.img_name_label = self._label("未选择", "ms-desc")
+        self.img_name_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.image_row.pack_start(self.img_name_label, True, True, 0)
+        self.clear_img_btn = Gtk.Button(label="清除")
+        self.clear_img_btn.get_style_context().add_class("ms-ghost")
+        self.clear_img_btn.connect("clicked", self._clear_overlay_image)
+        self.image_row.pack_end(self.clear_img_btn, False, False, 0)
+        self.overlay_box.pack_start(self.image_row, False, False, 0)
+
+        prev_row = self._hbox()
+        self.preview_btn = Gtk.Button(label="预览遮罩 5 秒")
+        self.preview_btn.get_style_context().add_class("ms-ghost")
+        self.preview_btn.connect("clicked", self._preview_overlay)
+        prev_row.pack_start(self.preview_btn, False, False, 0)
+        prev_row.pack_start(
+            self._label("本地全屏预览，5 秒后自动消失", "ms-desc"), True, True, 0
+        )
+        self.overlay_box.pack_start(prev_row, False, False, 0)
+        box.pack_start(self.overlay_box, False, False, 0)
         return eb
 
     def _build_unlock_card(self):
@@ -350,7 +421,18 @@ class MainWindow(Gtk.Window):
             self.radio_extend.set_active(True)
         self._select_combo(self.res_combo, "%dx%d" % (cfg.virtual_width, cfg.virtual_height))
         self._select_combo(self.refresh_combo, str(cfg.virtual_refresh))
-        self.ddc_switch.set_active(cfg.ddc_off_physical)
+        if cfg.overlay_enabled:
+            self.hide_overlay_radio.set_active(True)
+        else:
+            self.hide_ddc_radio.set_active(True)
+        if cfg.overlay_mode == 1:
+            self.ov_image_radio.set_active(True)
+        else:
+            self.ov_solid_radio.set_active(True)
+        self.color_btn.set_rgba(self._rgba_from_hex(cfg.overlay_color))
+        self.img_name_label.set_text(cfg.overlay_image or "未选择")
+        self._update_hide_panels()
+        self._update_overlay_panels()
         self.ddc_cmd_combo.set_active(1 if cfg.ddc_off_value == 5 else 0)
         self.sustain_switch.set_active(cfg.sustain_off_extend)
         self.unlock_btn.set_label(cfg.unlock_key)
@@ -372,7 +454,15 @@ class MainWindow(Gtk.Window):
             cfg.virtual_refresh = int(self.refresh_combo.get_active_text())
         except Exception:
             pass
-        cfg.ddc_off_physical = self.ddc_switch.get_active()
+        cfg.overlay_enabled = self.hide_overlay_radio.get_active()
+        cfg.ddc_off_physical = not cfg.overlay_enabled
+        cfg.overlay_mode = 1 if self.ov_image_radio.get_active() else 0
+        c = self.color_btn.get_rgba()
+        cfg.overlay_color = "#%02X%02X%02X" % (
+            int(round(c.red * 255)),
+            int(round(c.green * 255)),
+            int(round(c.blue * 255)),
+        )
         cfg.ddc_off_value = 5 if self.ddc_cmd_combo.get_active() == 1 else 4
         cfg.sustain_off_extend = self.sustain_switch.get_active()
         cfg.required_presses = int(self.press_spin.get_value())
@@ -413,6 +503,95 @@ class MainWindow(Gtk.Window):
         if resp == Gtk.ResponseType.OK and value:
             self.cfg.hotkey = value
             self.hotkey_btn.set_label(value)
+
+    # ---- 遮罩层 ----
+    def _on_hide_method_toggled(self, *_):
+        self._update_hide_panels()
+
+    def _update_hide_panels(self):
+        overlay = self.hide_overlay_radio.get_active()
+        self.ddc_box.set_visible(not overlay)
+        self.overlay_box.set_visible(overlay)
+
+    def _on_overlay_style_toggled(self, *_):
+        self._update_overlay_panels()
+
+    def _update_overlay_panels(self):
+        image = self.ov_image_radio.get_active()
+        self.solid_row.set_visible(not image)
+        self.image_row.set_visible(image)
+
+    def _rgba_from_hex(self, hexstr):
+        s = normalize_color(hexstr)
+        rgba = Gdk.RGBA()
+        rgba.red = int(s[1:3], 16) / 255.0
+        rgba.green = int(s[3:5], 16) / 255.0
+        rgba.blue = int(s[5:7], 16) / 255.0
+        rgba.alpha = 1.0
+        return rgba
+
+    def _pick_overlay_image(self, *_):
+        dlg = Gtk.FileChooserDialog(
+            title="选择遮罩图片",
+            transient_for=self,
+            action=Gtk.FileChooserAction.OPEN,
+        )
+        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "选择", Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("图片文件")
+        for pat in ("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"):
+            f.add_pattern(pat)
+        dlg.add_filter(f)
+        try:
+            if dlg.run() != Gtk.ResponseType.OK:
+                return
+            src = dlg.get_filename()
+        finally:
+            dlg.destroy()
+        if not src:
+            return
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            dest = CONFIG_DIR / "overlay.ext"
+            shutil.copyfile(src, str(dest))
+        except OSError as e:
+            self.show_toast("复制图片失败：%s" % e, bad=True)
+            return
+        old = overlay_image_path(self.cfg.overlay_image)
+        if old is not None and old != dest and old.exists():
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        self.cfg.overlay_image = dest.name
+        self._sync_from_config()
+        self.show_toast("遮罩图片已保存")
+
+    def _clear_overlay_image(self, *_):
+        self.cfg.overlay_image = ""
+        self.img_name_label.set_text("未选择")
+        self.show_toast("已清除遮罩图片（文件保留在配置目录）")
+
+    def _preview_overlay(self, *_):
+        if session_mod.current.state != "idle":
+            self.show_toast("防护进行中，无法预览遮罩", bad=True)
+            return
+        if not self.save_from_ui(toast=False):
+            return
+        host = getattr(self.app, "shield_overlay", None)
+        if host is None:
+            self.show_toast("遮罩层不可用", bad=True)
+            return
+        ok, msg = host.show(self.cfg, skip_primary=False)
+        self.show_toast(msg, bad=not ok)
+        if ok:
+            GLib.timeout_add_seconds(5, self._end_overlay_preview)
+
+    def _end_overlay_preview(self):
+        host = getattr(self.app, "shield_overlay", None)
+        if host is not None:
+            host.hide()
+        return False
 
     def _on_primary(self, *_):
         st = session_mod.current

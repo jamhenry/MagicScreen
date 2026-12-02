@@ -83,11 +83,22 @@ def run_selftest(cfg):
         except Exception as e:
             add(False, "DDC 显示器探测", str(e))
 
-    from .config import normalize_unlock_key, parse_hotkey
+    from .config import normalize_unlock_key, overlay_image_path, parse_hotkey
 
     add(normalize_unlock_key(cfg.unlock_key) is not None,
         "解锁键配置", cfg.unlock_key)
     add(parse_hotkey(cfg.hotkey) is not None, "备用热键配置", cfg.hotkey)
+    if cfg.overlay_enabled:
+        method = "遮罩层：" + (
+            "图片" if cfg.overlay_mode == 1 else "纯色 " + cfg.overlay_color
+        )
+        lines.append("        物理屏遮蔽方式：%s" % method)
+        if cfg.overlay_mode == 1:
+            p = overlay_image_path(cfg.overlay_image)
+            add(p is not None and p.exists(), "遮罩图片",
+                str(p) if p is not None else "未配置")
+    else:
+        lines.append("        物理屏遮蔽方式：DDC 熄屏")
     add(not os.path.exists(str(SNAPSHOT_PATH)), "当前无遗留会话快照",
         "存在快照：说明上次未正常结束，启动时会自动恢复"
         if os.path.exists(str(SNAPSHOT_PATH)) else "无")
@@ -188,6 +199,7 @@ def main(argv=None):
 
     from . import session as session_mod
     from .keys import KeyGrabber
+    from .overlay import ShieldOverlayHost
     from .tray import Tray
     from .ui import CountOverlay, MainWindow
 
@@ -201,6 +213,7 @@ def main(argv=None):
             self.tray = None
             self.grabber = KeyGrabber()
             self.overlay = None
+            self.shield_overlay = None
             self._start_min = start_minimized
             self._test_seconds = test_seconds
             self._test_exit = exit_flag
@@ -217,6 +230,8 @@ def main(argv=None):
             self.grabber.on_unlock = lambda: GLib.idle_add(self._unlock_pressed)
             self.grabber.on_hotkey = lambda: GLib.idle_add(self._unlock_pressed)
             self.grabber.on_progress = self._on_progress
+            self.shield_overlay = ShieldOverlayHost()
+            session_mod.current.overlay = self.shield_overlay
 
         def do_activate(self):
             if self.window is None:
@@ -388,6 +403,11 @@ def main(argv=None):
                 self.grabber.deactivate()
             except Exception:
                 pass
+            if self.shield_overlay is not None:
+                try:
+                    self.shield_overlay.hide()
+                except Exception:
+                    pass
             Gtk.Application.do_shutdown(self)
 
     GLib.set_prgname("magicscreen")

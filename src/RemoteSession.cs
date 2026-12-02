@@ -218,6 +218,10 @@ public class RemoteSession
             DisplayInfo now = DisplayTopo.FindVirtualDisplay(3000);
             VirtualGdi = now != null ? now.GdiName : vd.GdiName;
 
+            // 遮罩层：盖住所有物理屏（虚拟屏除外），本地只能看到纯色/图片
+            if (c.OverlayEnabled)
+                ShieldOverlay.Show(c, CurrentVirtualGdiSet());
+
             tickCounter = 0;
             watchdog = new Timer(WatchdogTick, null, 500, 500);
 
@@ -225,7 +229,8 @@ public class RemoteSession
             {
                 CurrentState = State.Active;
                 StatusText = "虚拟屏 " + c.ResWidth + "x" + c.ResHeight + "@" + c.Refresh
-                    + " · " + (exclusive ? "物理屏已断开" : "物理屏已扩展并熄屏");
+                    + " · " + (exclusive ? "物理屏已断开"
+                        : (c.OverlayEnabled ? "物理屏已遮蔽" : "物理屏已扩展并熄屏"));
             }
             RaiseChanged();
             Log.Write("远程模式已启动");
@@ -268,6 +273,7 @@ public class RemoteSession
             watchdog = null;
             if (wd != null) wd.Dispose();
 
+            ShieldOverlay.Hide();
             StopPingAndRemoveDisplay();
             Thread.Sleep(800);
 
@@ -320,6 +326,7 @@ public class RemoteSession
         try
         {
             timerCleanup();
+            ShieldOverlay.Hide();
             StopPingAndRemoveDisplay();
             Thread.Sleep(700);
             if (DisplayTopo.SnapshotExists())
@@ -428,6 +435,10 @@ public class RemoteSession
                     DisplayTopo.ApplyExtend(vd, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, out d);
                 }
             }
+
+            // 遮罩层：定期重申覆盖范围与置顶层（Win+D 等可能把它压下）
+            if (cfg != null && cfg.OverlayEnabled && tickCounter % 4 == 0)
+                ShieldOverlay.Reassert();
 
             // 扩展模式 + DDC：物理屏仍是活动输出，定期重申熄屏
             if (cfg != null && cfg.DdcOffPhysical && !currentExclusive && ddcHandles.Count > 0

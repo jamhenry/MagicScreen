@@ -19,23 +19,11 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        bool created = false;
-        mutex = new Mutex(true, "Local\\MagicScreen.SingleInstance", out created);
-        if (!created)
-        {
-            try
-            {
-                using (EventWaitHandle h = EventWaitHandle.OpenExisting("Local\\MagicScreen.ShowSettings"))
-                    h.Set();
-            }
-            catch { }
-            return;
-        }
-
         bool minimized = false;
         bool exitWhenDone = false;
         bool selftest = false;
         int testSecs = 0;
+        int previewSecs = 0;
         string applyPresets = null;
         foreach (string a in args)
         {
@@ -47,6 +35,13 @@ static class Program
             {
                 int n;
                 if (int.TryParse(a.Substring(7), out n) && n > 0 && n <= 3600) testSecs = n;
+            }
+            else if (a == "--overlay-preview") previewSecs = 5;
+            else if (a.StartsWith("--overlay-preview="))
+            {
+                int n;
+                if (int.TryParse(a.Substring("--overlay-preview=".Length), out n) && n > 0 && n <= 60)
+                    previewSecs = n;
             }
             else if (a.StartsWith("--apply-presets="))
                 applyPresets = a.Substring("--apply-presets=".Length).Trim('"');
@@ -62,11 +57,32 @@ static class Program
             Environment.ExitCode = SelfTest.Run();
             return;
         }
+        if (previewSecs > 0)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            RunOverlayPreview(Config.Load(), previewSecs);
+            return;
+        }
+
+        bool created = false;
+        mutex = new Mutex(true, "Local\\MagicScreen.SingleInstance", out created);
+        if (!created)
+        {
+            try
+            {
+                using (EventWaitHandle h = EventWaitHandle.OpenExisting("Local\\MagicScreen.ShowSettings"))
+                    h.Set();
+            }
+            catch { }
+            return;
+        }
 
         Config cfg = Config.Load();
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+
         Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e)
         {
             OnCrash(e.Exception);
@@ -87,6 +103,37 @@ static class Program
         try { if (Ctx != null) Ctx.BeginCrash(); } catch { }
         try { RemoteSession.EmergencyRestore(); } catch { }
         Environment.Exit(1);
+    }
+
+    // 遮罩预览：不碰显示拓扑，把遮罩铺满所有屏幕 N 秒（目测样式用）
+    static void RunOverlayPreview(Config cfg, int seconds)
+    {
+        Log.Write("遮罩预览：" + seconds + " 秒，"
+            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
+        using (Form host = new Form())
+        {
+            host.ShowInTaskbar = false;
+            host.FormBorderStyle = FormBorderStyle.None;
+            host.StartPosition = FormStartPosition.Manual;
+            host.Bounds = new Rectangle(-4000, -4000, 1, 1); // 屏幕外，仅提供封送句柄
+            host.CreateControl();
+            IntPtr h = host.Handle;
+            ShieldOverlay.SetInvoker(host);
+            ShieldOverlay.Show(cfg, new HashSet<string>());
+
+            ApplicationContext ctx = new ApplicationContext();
+            System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+            timer.Interval = seconds * 1000;
+            timer.Tick += delegate
+            {
+                timer.Stop();
+                ShieldOverlay.Hide();
+                timer.Dispose();
+                ctx.ExitThread();
+            };
+            timer.Start();
+            Application.Run(ctx);
+        }
     }
 }
 
@@ -132,6 +179,7 @@ public class AppCtx : ApplicationContext
         Form = new MainForm(this, cfg);
         Form.CreateControl();
         IntPtr dummy = Form.Handle; // 强制建句柄，后台线程才能 BeginInvoke
+        ShieldOverlay.SetInvoker(Form);
 
         tray = new TrayHost(this);
 
@@ -313,12 +361,14 @@ public class AppCtx : ApplicationContext
         {
             unlockCount = 0;
             overlay.CompleteAndHide();
+            ShieldOverlay.ClearProgress();
             tray.ShowBalloon("正在解除…", "已连按 " + unlockKeyName + " 键，正在恢复显示");
             StopSession();
         }
         else
         {
             overlay.ShowProgress(unlockCount, Cfg.RequiredPresses, unlockKeyName);
+            ShieldOverlay.SetProgress(unlockCount, Cfg.RequiredPresses, unlockKeyName);
         }
     }
 
@@ -332,6 +382,7 @@ public class AppCtx : ApplicationContext
         Log.Write("备用热键触发");
         if (session.IsActive || session.CurrentState == RemoteSession.State.Starting)
         {
+            ShieldOverlay.ClearProgress();
             tray.ShowBalloon("正在解除…", "备用热键已触发，正在恢复显示");
             StopSession();
         }
@@ -340,6 +391,7 @@ public class AppCtx : ApplicationContext
     void OnSessionChanged()
     {
         bool active = session.IsActive || session.CurrentState == RemoteSession.State.Starting;
+        if (!active) ShieldOverlay.ClearProgress();
         if (hook != null) hook.SwallowKey = active ? unlockKey : Keys.None;
         try
         {

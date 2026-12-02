@@ -108,6 +108,26 @@ def hotkey_name(mods, key):
     return "+".join([m for m in _MOD_ORDER if m in mods] + [key])
 
 
+_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+
+
+def normalize_color(s):
+    """'#RRGGBB' 规范化（非法值回退纯黑）。"""
+    m = _COLOR_RE.match((s or "").strip())
+    return "#" + m.group(1).upper() if m else "#000000"
+
+
+def normalize_image_name(s):
+    """只保留文件名（防止 ini 里写绝对路径/穿越目录）。"""
+    s = (s or "").strip().replace("\\", "/")
+    return os.path.basename(s)
+
+
+def overlay_image_path(name):
+    name = normalize_image_name(name)
+    return CONFIG_DIR / name if name else None
+
+
 class Config:
     def __init__(self):
         # 0=独占虚拟屏（实验） 1=扩展+DDC（推荐，默认）
@@ -116,6 +136,11 @@ class Config:
         self.ddc_off_value = 4          # VCP d6: 4=软关闭 5=硬关闭
         self.sustain_off_extend = True
         self.sustain_interval_sec = 30
+        # 物理屏遮蔽（与 DDC 熄屏二选一，界面互斥）：遮罩层
+        self.overlay_enabled = False
+        self.overlay_mode = 0           # 0=纯色 1=图片
+        self.overlay_color = "#000000"
+        self.overlay_image = ""         # 文件名，存放在配置目录
         self.virtual_output = ""        # 为空时自动探测（Virtual-* / DUMMY* / vkms*）
         self.virtual_width = 1920
         self.virtual_height = 1080
@@ -159,6 +184,12 @@ class Config:
         self.sustain_interval_sec = _as_int(
             v.get("sustainintervalsec"), self.sustain_interval_sec
         )
+        self.overlay_enabled = _as_bool(
+            v.get("overlayenabled"), self.overlay_enabled
+        )
+        self.overlay_mode = _as_int(v.get("overlaymode"), self.overlay_mode)
+        self.overlay_color = v.get("overlaycolor", self.overlay_color)
+        self.overlay_image = v.get("overlayimage", self.overlay_image)
         self.virtual_output = v.get("virtualoutput", self.virtual_output).strip()
         self.virtual_width = _as_int(v.get("virtualwidth"), self.virtual_width)
         self.virtual_height = _as_int(v.get("virtualheight"), self.virtual_height)
@@ -179,6 +210,9 @@ class Config:
         self.ddc_off_value = 5 if self.ddc_off_value == 5 else 4
         if not (5 <= self.sustain_interval_sec <= 600):
             self.sustain_interval_sec = 30
+        self.overlay_mode = 1 if self.overlay_mode == 1 else 0
+        self.overlay_color = normalize_color(self.overlay_color)
+        self.overlay_image = normalize_image_name(self.overlay_image)
         self.unlock_key = (
             normalize_unlock_key(self.unlock_key) or DEFAULT_UNLOCK_KEY
         )
@@ -205,6 +239,10 @@ class Config:
             "DdcOffValue=%d" % self.ddc_off_value,
             "SustainOffExtend=%d" % (1 if self.sustain_off_extend else 0),
             "SustainIntervalSec=%d" % self.sustain_interval_sec,
+            "OverlayEnabled=%d" % (1 if self.overlay_enabled else 0),
+            "OverlayMode=%d" % self.overlay_mode,
+            "OverlayColor=%s" % self.overlay_color,
+            "OverlayImage=%s" % self.overlay_image,
             "VirtualOutput=%s" % self.virtual_output,
             "VirtualWidth=%d" % self.virtual_width,
             "VirtualHeight=%d" % self.virtual_height,

@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -38,9 +39,19 @@ public class MainForm : Form
     DarkCombo pressCombo;
     FlatButton exclusiveBtn;
     FlatButton extendBtn;
+    FlatButton hideDdcBtn;
+    FlatButton hideOverlayBtn;
+    FlatButton overlaySolidBtn;
+    FlatButton overlayImageBtn;
+    FlatButton overlayColorBtn;
+    FlatButton overlayPickBtn;
+    FlatButton overlayClearBtn;
+    Panel ddcPanel;
+    Panel overlayPanel;
+    Label overlayColorHint;
+    Label overlayImageName;
     FlatButton unlockKeyBtn;
     FlatButton hotkeyBtn;
-    ToggleSwitch toggleDdc;
     ToggleSwitch toggleSustain;
     ToggleSwitch toggleStartMin;
     ToggleSwitch toggleAutoStart;
@@ -215,7 +226,7 @@ public class MainForm : Form
         cardA.Controls.Add(extendBtn);
 
         Label hint = new Label();
-        hint.Text = "独占：物理输出断开，显示器无信号进入待机，最隐蔽。\n扩展：物理屏保留为副屏并用 DDC 指令熄屏（需显示器支持）。";
+        hint.Text = "独占：物理输出断开，显示器无信号进入待机，最隐蔽。\n扩展：物理屏保留为副屏，用 DDC 熄屏或遮罩层遮蔽。";
         hint.Font = Theme.F9;
         hint.ForeColor = Theme.SubText;
         hint.BackColor = Theme.Card;
@@ -232,29 +243,118 @@ public class MainForm : Form
         cardB.Size = new Size(434, 174);
         Controls.Add(cardB);
 
-        AddLabel(cardB, "同时用 DDC 关闭物理屏", 20, 58, Theme.F95, Theme.Text);
-        toggleDdc = new ToggleSwitch();
-        toggleDdc.Location = new Point(434 - 20 - 46, 55);
-        toggleDdc.CheckedChanged += delegate { cfg.DdcOffPhysical = toggleDdc.Checked; };
-        cardB.Controls.Add(toggleDdc);
+        AddLabel(cardB, "物理屏遮蔽", 20, 58, Theme.F9, Theme.SubText);
+        hideDdcBtn = new FlatButton();
+        hideDdcBtn.Text = "熄屏（DDC）";
+        hideDdcBtn.Size = new Size(130, 32);
+        hideDdcBtn.Font = Theme.F9;
+        hideDdcBtn.Location = new Point(118, 52);
+        hideDdcBtn.Click += delegate { SetHideMethod(false); };
+        cardB.Controls.Add(hideDdcBtn);
 
-        AddLabel(cardB, "扩展模式持续重申熄屏", 20, 98, Theme.F95, Theme.Text);
-        toggleSustain = new ToggleSwitch();
-        toggleSustain.Location = new Point(434 - 20 - 46, 95);
-        toggleSustain.CheckedChanged += delegate { cfg.SustainOffExtend = toggleSustain.Checked; };
-        cardB.Controls.Add(toggleSustain);
+        hideOverlayBtn = new FlatButton();
+        hideOverlayBtn.Text = "遮罩层";
+        hideOverlayBtn.Size = new Size(130, 32);
+        hideOverlayBtn.Font = Theme.F9;
+        hideOverlayBtn.Location = new Point(256, 52);
+        hideOverlayBtn.Click += delegate { SetHideMethod(true); };
+        cardB.Controls.Add(hideOverlayBtn);
 
-        AddLabel(cardB, "熄屏强度", 20, 140, Theme.F9, Theme.SubText);
+        // 两种遮蔽方式参数面板互斥复用同一块空间
+        ddcPanel = new Panel();
+        ddcPanel.BackColor = Theme.Card;
+        ddcPanel.Location = new Point(0, 92);
+        ddcPanel.Size = new Size(434, 74);
+        cardB.Controls.Add(ddcPanel);
+
+        AddLabel(ddcPanel, "熄屏强度", 20, 8, Theme.F9, Theme.SubText);
         ddcCombo = UiKit.MakeCombo(210);
         ddcCombo.Items.Add("软关闭（可被唤醒）");
         ddcCombo.Items.Add("硬断电（部分屏失联）");
-        ddcCombo.Location = new Point(118, 134);
+        ddcCombo.Location = new Point(118, 2);
         ddcCombo.SelectedIndexChanged += delegate
         {
             if (loading) return;
             cfg.DdcOffValue = ddcCombo.SelectedIndex == 1 ? 5 : 4;
         };
-        cardB.Controls.Add(ddcCombo);
+        ddcPanel.Controls.Add(ddcCombo);
+
+        AddLabel(ddcPanel, "扩展模式持续重申熄屏", 20, 48, Theme.F95, Theme.Text);
+        toggleSustain = new ToggleSwitch();
+        toggleSustain.Location = new Point(434 - 20 - 46, 45);
+        toggleSustain.CheckedChanged += delegate { cfg.SustainOffExtend = toggleSustain.Checked; };
+        ddcPanel.Controls.Add(toggleSustain);
+
+        overlayPanel = new Panel();
+        overlayPanel.BackColor = Theme.Card;
+        overlayPanel.Location = new Point(0, 92);
+        overlayPanel.Size = new Size(434, 74);
+        cardB.Controls.Add(overlayPanel);
+
+        AddLabel(overlayPanel, "遮罩样式", 20, 8, Theme.F9, Theme.SubText);
+        overlaySolidBtn = new FlatButton();
+        overlaySolidBtn.Text = "纯色";
+        overlaySolidBtn.Size = new Size(64, 30);
+        overlaySolidBtn.Font = Theme.F9;
+        overlaySolidBtn.Location = new Point(118, 2);
+        overlaySolidBtn.Click += delegate { SetOverlayModeUI(0); };
+        overlayPanel.Controls.Add(overlaySolidBtn);
+
+        overlayImageBtn = new FlatButton();
+        overlayImageBtn.Text = "图片";
+        overlayImageBtn.Size = new Size(64, 30);
+        overlayImageBtn.Font = Theme.F9;
+        overlayImageBtn.Location = new Point(190, 2);
+        overlayImageBtn.Click += delegate { SetOverlayModeUI(1); };
+        overlayPanel.Controls.Add(overlayImageBtn);
+
+        overlayColorBtn = new FlatButton();
+        overlayColorBtn.Size = new Size(120, 30);
+        overlayColorBtn.Font = Theme.F9;
+        overlayColorBtn.Location = new Point(118, 42);
+        overlayColorBtn.Click += delegate { PickOverlayColor(); };
+        overlayPanel.Controls.Add(overlayColorBtn);
+
+        overlayColorHint = new Label();
+        overlayColorHint.Text = "本地屏幕显示该颜色";
+        overlayColorHint.Font = Theme.F9;
+        overlayColorHint.ForeColor = Theme.SubText;
+        overlayColorHint.BackColor = Theme.Card;
+        overlayColorHint.AutoSize = true;
+        overlayColorHint.Location = new Point(246, 48);
+        overlayPanel.Controls.Add(overlayColorHint);
+
+        overlayPickBtn = new FlatButton();
+        overlayPickBtn.Text = "选择图片…";
+        overlayPickBtn.Size = new Size(110, 30);
+        overlayPickBtn.Font = Theme.F9;
+        overlayPickBtn.Location = new Point(118, 42);
+        overlayPickBtn.Click += delegate { PickOverlayImage(); };
+        overlayPanel.Controls.Add(overlayPickBtn);
+
+        overlayImageName = new Label();
+        overlayImageName.Text = "未选择";
+        overlayImageName.Font = Theme.F9;
+        overlayImageName.ForeColor = Theme.SubText;
+        overlayImageName.BackColor = Theme.Card;
+        overlayImageName.AutoSize = false;
+        overlayImageName.AutoEllipsis = true;
+        overlayImageName.Size = new Size(110, 22);
+        overlayImageName.Location = new Point(236, 47);
+        overlayPanel.Controls.Add(overlayImageName);
+
+        overlayClearBtn = new FlatButton();
+        overlayClearBtn.Text = "清除";
+        overlayClearBtn.Ghost = true;
+        overlayClearBtn.Size = new Size(64, 30);
+        overlayClearBtn.Font = Theme.F9;
+        overlayClearBtn.Location = new Point(350, 42);
+        overlayClearBtn.Click += delegate
+        {
+            cfg.OverlayImage = "";
+            overlayImageName.Text = "未选择";
+        };
+        overlayPanel.Controls.Add(overlayClearBtn);
     }
 
     // ------------------------------------------------------------------
@@ -422,8 +522,10 @@ public class MainForm : Form
         saveBtn.Click += delegate
         {
             SaveFromUi();
+            WarnOverlayIncomplete();
             ctx.Toast("设置已保存", cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
-                + " · " + (cfg.TopologyMode == 0 ? "独占" : "扩展"));
+                + " · " + (cfg.TopologyMode == 0 ? "独占" : "扩展")
+                + " · " + (cfg.OverlayEnabled ? "遮罩层" : "DDC 熄屏"));
         };
         Controls.Add(saveBtn);
 
@@ -441,6 +543,7 @@ public class MainForm : Form
             }
             if (ctx.Session.CurrentState != RemoteSession.State.Idle) return;
             SaveFromUi();
+            WarnOverlayIncomplete();
             ctx.StartSession();
             RefreshStatus();
         };
@@ -455,9 +558,12 @@ public class MainForm : Form
         loading = true;
         try
         {
-            toggleDdc.Checked = cfg.DdcOffPhysical;
+            SetHideMethod(cfg.OverlayEnabled);
             toggleSustain.Checked = cfg.SustainOffExtend;
             ddcCombo.SelectedIndex = cfg.DdcOffValue == 5 ? 1 : 0;
+            SetOverlayModeUI(cfg.OverlayMode);
+            overlayColorBtn.Text = cfg.OverlayColor;
+            overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
             int presses = cfg.RequiredPresses;
             if (presses < 2) presses = 2;
             if (presses > 10) presses = 10;
@@ -478,8 +584,10 @@ public class MainForm : Form
         cfg.TopologyMode = exclusiveBtn.Selected ? 0 : 1;
         cfg.StartMinimized = toggleStartMin.Checked;
         cfg.AutoStart = toggleAutoStart.Checked;
-        cfg.DdcOffPhysical = toggleDdc.Checked;
         cfg.SustainOffExtend = toggleSustain.Checked;
+        bool overlaySel = hideOverlayBtn.Selected;
+        cfg.OverlayEnabled = overlaySel;
+        cfg.DdcOffPhysical = !overlaySel;
         cfg.RequiredPresses = pressCombo.SelectedIndex >= 0 ? pressCombo.SelectedIndex + 2 : cfg.RequiredPresses;
         ctx.SaveConfig(cfg);
     }
@@ -491,6 +599,89 @@ public class MainForm : Form
         extendBtn.Selected = mode == 1;
         exclusiveBtn.Invalidate();
         extendBtn.Invalidate();
+    }
+
+    void SetHideMethod(bool overlay)
+    {
+        cfg.OverlayEnabled = overlay;
+        cfg.DdcOffPhysical = !overlay;
+        hideDdcBtn.Selected = !overlay;
+        hideOverlayBtn.Selected = overlay;
+        hideDdcBtn.Invalidate();
+        hideOverlayBtn.Invalidate();
+        ddcPanel.Visible = !overlay;
+        overlayPanel.Visible = overlay;
+    }
+
+    void SetOverlayModeUI(int mode)
+    {
+        cfg.OverlayMode = mode == 1 ? 1 : 0;
+        bool image = cfg.OverlayMode == 1;
+        overlaySolidBtn.Selected = !image;
+        overlayImageBtn.Selected = image;
+        overlaySolidBtn.Invalidate();
+        overlayImageBtn.Invalidate();
+        overlayColorBtn.Visible = !image;
+        overlayColorHint.Visible = !image;
+        overlayPickBtn.Visible = image;
+        overlayImageName.Visible = image;
+        overlayClearBtn.Visible = image;
+    }
+
+    void PickOverlayColor()
+    {
+        using (ColorDialog dlg = new ColorDialog())
+        {
+            dlg.FullOpen = true;
+            dlg.AnyColor = true;
+            dlg.Color = ShieldOverlay.ParseColor(cfg.OverlayColor);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            cfg.OverlayColor = ShieldOverlay.ToHex(dlg.Color);
+            overlayColorBtn.Text = cfg.OverlayColor;
+            ctx.Toast("遮罩颜色", cfg.OverlayColor + "（保存后生效）");
+        }
+    }
+
+    void WarnOverlayIncomplete()
+    {
+        if (cfg.OverlayEnabled && cfg.OverlayMode == 1 && string.IsNullOrEmpty(cfg.OverlayImage))
+            MessageBox.Show(this,
+                "已选择“图片”遮罩样式，但还没有选择图片。\n开启后将回退为纯色（" + cfg.OverlayColor + "）。",
+                "遮罩图片未选择", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    void PickOverlayImage()
+    {
+        using (OpenFileDialog dlg = new OpenFileDialog())
+        {
+            dlg.Title = "选择遮罩图片（将复制到程序目录，并强制转为不透明）";
+            dlg.Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+                if (ext != ".png" && ext != ".jpg" && ext != ".jpeg"
+                    && ext != ".bmp" && ext != ".gif") ext = ".png";
+                string destName = "overlay" + ext;
+                string dest = Path.Combine(Config.DirPath, destName);
+                if (!string.Equals(Path.GetFullPath(dlg.FileName), Path.GetFullPath(dest),
+                        StringComparison.OrdinalIgnoreCase))
+                    File.Copy(dlg.FileName, dest, true);
+                if (!string.IsNullOrEmpty(cfg.OverlayImage)
+                    && !string.Equals(cfg.OverlayImage, destName, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(Path.Combine(Config.DirPath, cfg.OverlayImage)); } catch { }
+                }
+                cfg.OverlayImage = destName;
+                overlayImageName.Text = destName;
+                ctx.Toast("遮罩图片已设置", destName + "（保存后生效）");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "图片处理失败：" + ex.Message, "遮罩图片",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
     }
 
     void AddLabel(Control parent, string text, int x, int y, Font font, Color color)

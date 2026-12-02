@@ -139,5 +139,87 @@ class ConfigFileTests(unittest.TestCase):
             self.assertEqual(c2.ddc_off_value, 5)
 
 
+class OverlayHelpersTests(unittest.TestCase):
+    def test_normalize_color(self):
+        self.assertEqual(cfgmod.normalize_color("#34d399"), "#34D399")
+        self.assertEqual(cfgmod.normalize_color("34d399"), "#34D399")
+        self.assertEqual(cfgmod.normalize_color(" #AbCdEf "), "#ABCDEF")
+        self.assertEqual(cfgmod.normalize_color("red"), "#000000")
+        self.assertEqual(cfgmod.normalize_color("#12345"), "#000000")
+        self.assertEqual(cfgmod.normalize_color(""), "#000000")
+        self.assertEqual(cfgmod.normalize_color(None), "#000000")
+
+    def test_normalize_image_name(self):
+        self.assertEqual(cfgmod.normalize_image_name("overlay.png"), "overlay.png")
+        self.assertEqual(cfgmod.normalize_image_name("..\\evil\\x.png"), "x.png")
+        self.assertEqual(cfgmod.normalize_image_name("a/b/c.jpg"), "c.jpg")
+        self.assertEqual(cfgmod.normalize_image_name(""), "")
+        self.assertEqual(cfgmod.normalize_image_name(None), "")
+
+
+class OverlayConfigTests(unittest.TestCase):
+    def test_defaults(self):
+        c = cfgmod.Config()
+        self.assertFalse(c.overlay_enabled)
+        self.assertEqual(c.overlay_mode, 0)
+        self.assertEqual(c.overlay_color, "#000000")
+        self.assertEqual(c.overlay_image, "")
+
+    def test_load_keys(self):
+        text = "\n".join(
+            [
+                "OverlayEnabled=1",
+                "OverlayMode=1",
+                "OverlayColor=#34d399",
+                "OverlayImage=overlay.png",
+            ]
+        )
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".ini", delete=False, encoding="utf-8"
+        ) as f:
+            f.write(text)
+            path = f.name
+        try:
+            c = cfgmod.Config().load(path)
+            self.assertTrue(c.overlay_enabled)
+            self.assertEqual(c.overlay_mode, 1)
+            self.assertEqual(c.overlay_color, "#34D399")
+            self.assertEqual(c.overlay_image, "overlay.png")
+        finally:
+            os.unlink(path)
+
+    def test_clamp(self):
+        c = cfgmod.Config()
+        c.overlay_mode = 5
+        c.overlay_color = "red"
+        c.overlay_image = "..\\evil\\x.png"
+        c.clamp()
+        self.assertEqual(c.overlay_mode, 0)
+        self.assertEqual(c.overlay_color, "#000000")
+        self.assertEqual(c.overlay_image, "x.png")
+
+        c2 = cfgmod.Config()
+        c2.overlay_color = "34d399"
+        c2.clamp()
+        self.assertEqual(c2.overlay_color, "#34D399")
+
+    def test_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "magicscreen.ini")
+            c = cfgmod.Config()
+            c.overlay_enabled = True
+            c.ddc_off_physical = False
+            c.overlay_mode = 1
+            c.overlay_color = "#34D399"
+            c.overlay_image = "overlay.ext"
+            c.save(path)
+            c2 = cfgmod.Config().load(path)
+            self.assertTrue(c2.overlay_enabled)
+            self.assertFalse(c2.ddc_off_physical)
+            self.assertEqual(c2.overlay_mode, 1)
+            self.assertEqual(c2.overlay_color, "#34D399")
+            self.assertEqual(c2.overlay_image, "overlay.ext")
+
+
 if __name__ == "__main__":
     unittest.main()

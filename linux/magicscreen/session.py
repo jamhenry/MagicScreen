@@ -60,6 +60,7 @@ class Session:
         self.ddc_displays = []
         self.virtual_applied = False
         self.virtual_name = ""
+        self.overlay = None          # ShieldOverlayHost（GUI 模式由 app 注入）
         self._lock = threading.RLock()
         self._watchdog = None
         self._stop_evt = threading.Event()
@@ -165,11 +166,27 @@ class Session:
                 elif virt is None:
                     notes.append("未检测到虚拟输出，仅执行 DDC 熄屏")
 
+            # 物理屏遮罩层（遮罩模式下替代 DDC 熄屏；需要图形界面会话）
+            ddc_fallback = False
+            if cfg.overlay_enabled:
+                if not self.virtual_applied:
+                    notes.append("未启用虚拟屏，遮罩层无效，已改用 DDC 熄屏")
+                    ddc_fallback = True
+                elif self.overlay is None:
+                    notes.append("遮罩层需要图形界面会话，命令行模式已改用 DDC 熄屏")
+                    ddc_fallback = True
+                else:
+                    ov_ok, ov_msg = self.overlay.show(cfg)
+                    notes.append(ov_msg)
+                    if not ov_ok:
+                        notes.append("遮罩层失败，已回退 DDC 熄屏")
+                        ddc_fallback = True
+
             # DDC 熄屏
             self.ddc_displays = []
             self._ddc_timer = 0
             self._ddc_retry = 0
-            if cfg.ddc_off_physical:
+            if cfg.ddc_off_physical or ddc_fallback:
                 if not ddc.available():
                     notes.append("未安装 ddcutil，跳过 DDC 熄屏")
                 else:
@@ -201,6 +218,13 @@ class Session:
             self.state = "stopping"
             self._stop_evt.set()
             self._notify()
+
+            # 先摘遮罩，再恢复显示布局
+            if self.overlay is not None:
+                try:
+                    self.overlay.hide()
+                except Exception as e:
+                    log("隐藏遮罩层失败：%s" % e)
 
             notes = []
             ok_all = True
@@ -289,6 +313,10 @@ class Session:
     def _tick(self, cfg):
         if self.state != "active":
             return
+
+        # 遮罩层：重申置顶（全屏应用/切工作区可能把它压下去）
+        if cfg.overlay_enabled and self.overlay is not None and self.overlay.visible:
+            self.overlay.reassert()
 
         # DDC 周期重申（部分显示器会自行唤醒）
         self._ddc_timer += 5
