@@ -40,6 +40,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\MagicScreen.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -55,3 +56,5 @@ Type: files; Name: "{app}\MagicScreen.log"
 Type: files; Name: "{app}\topology.snapshot"
 Type: files; Name: "{app}\topology.snapshot.tmp"
 Type: files; Name: "{app}\MagicScreen.selftest.txt"
+Type: files; Name: "{app}\MagicScreen.topology.txt"
+Type: files; Name: "{app}\overlay.*"

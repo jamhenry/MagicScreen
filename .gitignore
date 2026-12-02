@@ -1,5 +1,6 @@
 # 构建产物
 /MagicScreen.exe
+/MagicScreen.old.exe
 
 # 安装包输出
 /dist/

@@ -217,7 +217,7 @@ src/
   ParsecVdd.cs     Parsec VDD 驱动控制（SetupAPI + DeviceIoControl）
   Ddc.cs           DDC/CI 辅助（停止时唤醒显示器，兼容旧配置）
   Log.cs           日志
-  app.manifest / app.ico  应用清单与图标
+  app.manifest / app.ico / avatar.png  应用清单、图标、作者头像
 linux/               Linux 实验版（仅 X11）
   magicscreen/       核心包：会话状态机 / xrandr / 遮罩层 / 按键 / GTK 界面 / 托盘
   packaging/         deb 与 tar.gz 打包
