@@ -552,6 +552,18 @@ public class MainForm : Form
         ghArrow.Location = new Point(398, 56);
         ghArrow.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(ghArrow);
+
+        Label ghHint = new Label();
+        ghHint.Text = "点击查看项目仓库";
+        ghHint.Font = Theme.F9;
+        ghHint.ForeColor = Theme.SubText;
+        ghHint.BackColor = Theme.Card;
+        ghHint.AutoSize = true;
+        ghHint.Cursor = Cursors.Hand;
+        Size ghHintSize = TextRenderer.MeasureText(ghHint.Text, ghHint.Font);
+        ghHint.Location = new Point(398 - 8 - ghHintSize.Width, 56 + (ghArrow.PreferredHeight - ghHintSize.Height) / 2);
+        ghHint.Click += delegate { OpenProjectPage(); };
+        cardGit.Controls.Add(ghHint);
     }
 
     void OpenProjectPage()
