@@ -38,6 +38,9 @@ public class MainForm : Form
     DarkCombo rateCombo;
     DarkCombo pressCombo;
     Card cardB;
+    Card cardC;
+    Card cardD;
+    Card cardGit;
     Label schemeLabel;
     Panel physPanel;
     MaskPreview preview;
@@ -63,9 +66,14 @@ public class MainForm : Form
 
     FlatButton primaryBtn;
     FlatButton testBtn;
+    FlatButton saveBtn;
+    FlatButton minBtn;
+    FlatButton maxBtn;
+    FlatButton closeBtn;
     Card cardStart;
     Label modeLabel;
     Panel modeSwatch;
+    bool layoutReady;
 
     public MainForm(AppCtx context, Config config)
     {
@@ -84,7 +92,7 @@ public class MainForm : Form
         ShowInTaskbar = true;
         DoubleBuffered = true;
         KeyPreview = true;
-        MaximizeBox = false;
+        MaximizeBox = true;
         MinimizeBox = false;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -99,6 +107,8 @@ public class MainForm : Form
 
         FormClosing += OnClosing;
         Activated += delegate { UpdateDriverStatus(); RefreshStatus(); };
+
+        layoutReady = true;
     }
 
     // ------------------------------------------------------------------
@@ -134,20 +144,31 @@ public class MainForm : Form
         statusLabel.AutoSize = false;
         statusLabel.Size = new Size(240, 22);
         statusLabel.TextAlign = ContentAlignment.MiddleRight;
-        statusLabel.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 12 - 240, 17);
+        statusLabel.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 8 - 36 - 12 - 240, 17);
         statusLabel.AutoEllipsis = true;
         statusLabel.MouseDown += DragWindow;
         Controls.Add(statusLabel);
 
-        FlatButton minBtn = MakeTitleButton("—");
-        minBtn.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36, 14);
+        minBtn = MakeTitleButton("—");
+        minBtn.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36 - 8 - 36, 14);
         minBtn.Click += delegate { HideToTray("已最小化到托盘运行"); };
         Controls.Add(minBtn);
 
-        FlatButton closeBtn = MakeTitleButton("×");
+        maxBtn = MakeTitleButton("□");
+        maxBtn.Location = new Point(ClientSize.Width - 24 - 36 - 8 - 36, 14);
+        maxBtn.Click += delegate { ToggleMaximize(); };
+        Controls.Add(maxBtn);
+
+        closeBtn = MakeTitleButton("×");
         closeBtn.Location = new Point(ClientSize.Width - 24 - 36, 14);
         closeBtn.Click += delegate { HideToTray("程序仍在托盘运行，右键托盘图标可退出"); };
         Controls.Add(closeBtn);
+    }
+
+    void ToggleMaximize()
+    {
+        if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+        else WindowState = FormWindowState.Maximized;
     }
 
     FlatButton MakeTitleButton(string text)
@@ -167,8 +188,29 @@ public class MainForm : Form
         SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINTAPI { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MINMAXINFO
+    {
+        public POINTAPI ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize;
+    }
+
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x24) // WM_GETMINMAXINFO：无边框窗口最大化时贴合工作区（不盖任务栏）
+        {
+            base.WndProc(ref m);
+            MINMAXINFO mmi = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
+            Rectangle wa = Screen.FromHandle(Handle).WorkingArea;
+            Rectangle mb = Screen.FromHandle(Handle).Bounds;
+            mmi.ptMaxPosition.x = wa.Left - mb.Left;
+            mmi.ptMaxPosition.y = wa.Top - mb.Top;
+            mmi.ptMaxSize.x = wa.Width;
+            mmi.ptMaxSize.y = wa.Height;
+            Marshal.StructureToPtr(mmi, m.LParam, true);
+            return;
+        }
         if (m.Msg == 0x84) // WM_NCHITTEST
         {
             base.WndProc(ref m);
@@ -178,6 +220,24 @@ public class MainForm : Form
                 int x = (short)(lp & 0xFFFF);
                 int y = (short)((lp >> 16) & 0xFFFF);
                 Point p = PointToClient(new Point(x, y));
+                if (WindowState == FormWindowState.Normal)
+                {
+                    int g = Sc(6);
+                    bool left = p.X <= g, right = p.X >= ClientSize.Width - g;
+                    bool top = p.Y <= g, bottom = p.Y >= ClientSize.Height - g;
+                    if (left || right || top || bottom)
+                    {
+                        if (left && top) m.Result = (IntPtr)13;       // HTTOPLEFT
+                        else if (right && top) m.Result = (IntPtr)14; // HTTOPRIGHT
+                        else if (left && bottom) m.Result = (IntPtr)16;  // HTBOTTOMLEFT
+                        else if (right && bottom) m.Result = (IntPtr)17; // HTBOTTOMRIGHT
+                        else if (left) m.Result = (IntPtr)10;         // HTLEFT
+                        else if (right) m.Result = (IntPtr)11;        // HTRIGHT
+                        else if (top) m.Result = (IntPtr)12;          // HTTOP
+                        else m.Result = (IntPtr)15;                   // HTBOTTOM
+                        return;
+                    }
+                }
                 if (p.Y >= 0 && p.Y < 56 && p.X > 0 && p.X < Width - 120)
                 {
                     m.Result = (IntPtr)2; // HTCAPTION
@@ -397,7 +457,7 @@ public class MainForm : Form
     {
         int x = 482;
 
-        Card cardC = new Card();
+        cardC = new Card();
         cardC.Title = "虚拟显示器驱动";
         cardC.Subtitle = "Parsec Virtual Display Driver（WHQL 签名）";
         cardC.Location = new Point(x, 64);
@@ -455,7 +515,7 @@ public class MainForm : Form
         drvHint.Location = new Point(20, 146);
         cardC.Controls.Add(drvHint);
 
-        Card cardD = new Card();
+        cardD = new Card();
         cardD.Title = "解除方式（内置，必读）";
         cardD.Subtitle = "屏幕被遮蔽后，用下面任一方式恢复";
         cardD.Location = new Point(x, 250);
@@ -516,7 +576,7 @@ public class MainForm : Form
         AddLabel(cardD, "解锁键在远程模式期间会被拦截，不会输入到远控画面。", 20, 158, Theme.F9, Theme.SubText);
 
         // 作者（与左列“启动”卡片同尺寸对齐，整卡点击打开项目页）
-        Card cardGit = new Card();
+        cardGit = new Card();
         cardGit.Title = "作者";
         cardGit.Subtitle = "";
         cardGit.Location = new Point(x, 452);
@@ -580,14 +640,14 @@ public class MainForm : Form
         testBtn.Text = "测试 15 秒";
         testBtn.Ghost = true;
         testBtn.Size = new Size(120, 40);
-        testBtn.Location = new Point(24, 592);
+        testBtn.Location = new Point(24, 611);
         testBtn.Click += delegate { ctx.RunTest(15); RefreshStatus(); };
         Controls.Add(testBtn);
 
-        FlatButton saveBtn = new FlatButton();
+        saveBtn = new FlatButton();
         saveBtn.Text = "保存设置";
         saveBtn.Size = new Size(120, 40);
-        saveBtn.Location = new Point(ClientSize.Width - 24 - 210 - 12 - 120, 592);
+        saveBtn.Location = new Point(ClientSize.Width - 24 - 210 - 12 - 120, 611);
         saveBtn.Click += delegate
         {
             SaveFromUi();
@@ -601,7 +661,7 @@ public class MainForm : Form
         primaryBtn.Text = "保存并开启远程模式";
         primaryBtn.Accent = true;
         primaryBtn.Size = new Size(210, 40);
-        primaryBtn.Location = new Point(ClientSize.Width - 24 - 210, 592);
+        primaryBtn.Location = new Point(ClientSize.Width - 24 - 210, 611);
         primaryBtn.Click += delegate
         {
             if (ctx.Session.CurrentState == RemoteSession.State.Active)
@@ -620,7 +680,7 @@ public class MainForm : Form
         // 底部状态行：当前工作模式
         modeSwatch = new Panel();
         modeSwatch.Size = new Size(14, 14);
-        modeSwatch.Location = new Point(24, 647);
+        modeSwatch.Location = new Point(24, 657);
         modeSwatch.Visible = false;
         modeSwatch.Paint += delegate(object s, PaintEventArgs pe)
         {
@@ -634,14 +694,67 @@ public class MainForm : Form
         modeLabel.ForeColor = Theme.SubText;
         modeLabel.BackColor = Theme.Bg;
         modeLabel.AutoSize = true;
-        modeLabel.Location = new Point(46, 646);
+        modeLabel.Location = new Point(46, 657);
         Controls.Add(modeLabel);
     }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        MinimumSize = new Size(Sc(940), Sc(680));
+        ApplyLayout();
         LayoutCardB();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        ApplyLayout();
+    }
+
+    int Sc(int v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
+
+    // 可缩放布局：卡片网格随窗口水平/垂直居中，底栏贴底（与上方卡片、窗口底边等距），
+    // 状态行固定在底边上方。
+    void ApplyLayout()
+    {
+        if (!layoutReady) return;
+        int W = ClientSize.Width, H = ClientSize.Height;
+
+        int dx = Math.Max(0, (W - Sc(940)) / 2);
+        int btnH = Sc(40);
+        int btnY = H - Sc(29) - btnH;
+        int gridH = Sc(518);
+        int dy = Math.Max(0, ((btnY - Sc(24)) - Sc(64) - gridH) / 2);
+        int gy = Sc(64) + dy;
+
+        cardB.Location = new Point(dx + Sc(24), gy);
+        cardB.Size = new Size(Sc(434), Sc(376));
+        cardStart.Location = new Point(dx + Sc(24), gy + Sc(388));
+        cardStart.Size = new Size(Sc(434), Sc(130));
+        cardC.Location = new Point(dx + Sc(482), gy);
+        cardC.Size = new Size(Sc(434), Sc(170));
+        cardD.Location = new Point(dx + Sc(482), gy + Sc(186));
+        cardD.Size = new Size(Sc(434), Sc(190));
+        cardGit.Location = new Point(dx + Sc(482), gy + Sc(388));
+        cardGit.Size = new Size(Sc(434), Sc(130));
+
+        testBtn.Location = new Point(Sc(24), btnY);
+        testBtn.Size = new Size(Sc(120), btnH);
+        primaryBtn.Location = new Point(W - Sc(24) - Sc(210), btnY);
+        primaryBtn.Size = new Size(Sc(210), btnH);
+        saveBtn.Location = new Point(primaryBtn.Left - Sc(12) - Sc(120), btnY);
+        saveBtn.Size = new Size(Sc(120), btnH);
+
+        modeLabel.Location = new Point(Sc(46), H - Sc(8) - modeLabel.PreferredHeight);
+        modeSwatch.Location = new Point(Sc(24), modeLabel.Top + (modeLabel.PreferredHeight - Sc(14)) / 2);
+        modeSwatch.Size = new Size(Sc(14), Sc(14));
+
+        closeBtn.Location = new Point(W - Sc(24) - Sc(36), Sc(14));
+        maxBtn.Location = new Point(closeBtn.Left - Sc(8) - Sc(36), Sc(14));
+        minBtn.Location = new Point(maxBtn.Left - Sc(8) - Sc(36), Sc(14));
+        statusLabel.Location = new Point(minBtn.Left - Sc(12) - Sc(240), Sc(17));
+        maxBtn.Text = WindowState == FormWindowState.Maximized ? "❐" : "□";
     }
 
     // 卡片子标题由 Card 自己绘制（y=38*k 处），内容行必须按实测文字高度从子标题下方
