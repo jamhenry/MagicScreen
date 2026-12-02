@@ -562,6 +562,19 @@ public static class DisplayTopo
         return true;
     }
 
+    // 读取显示设备当前模式（用于确认分辨率是否真正生效）
+    public static bool GetCurrentMode(string gdiName, out int w, out int h, out int hz)
+    {
+        w = h = hz = 0;
+        if (string.IsNullOrEmpty(gdiName)) return false;
+        DEVMODE dm = NewDevMode();
+        if (!EnumDisplaySettings(gdiName, ENUM_CURRENT_SETTINGS, ref dm)) return false;
+        w = (int)dm.dmPelsWidth;
+        h = (int)dm.dmPelsHeight;
+        hz = (int)dm.dmDisplayFrequency;
+        return true;
+    }
+
     // ------------------------------------------------------------------
     //  拓扑快照（二进制文件，崩溃恢复用）
     // ------------------------------------------------------------------

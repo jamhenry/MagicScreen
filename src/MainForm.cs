@@ -36,6 +36,8 @@ public class MainForm : Form
     DarkCombo resCombo;
     DarkCombo rateCombo;
     DarkCombo pressCombo;
+    Card cardA;
+    FlatButton addResBtn;
     FlatButton schemePhysBtn;
     FlatButton schemeMaskBtn;
     FlatButton maskColorBtn;
@@ -181,7 +183,7 @@ public class MainForm : Form
     // ------------------------------------------------------------------
     void BuildLeftColumn()
     {
-        Card cardA = new Card();
+        cardA = new Card();
         cardA.Title = "虚拟屏";
         cardA.Subtitle = "远端看到的显示器和分辨率（仅“断开物理屏”方案使用）";
         cardA.Location = new Point(24, 64);
@@ -200,14 +202,14 @@ public class MainForm : Form
         rateCombo.SelectedIndexChanged += OnRateChanged;
         cardA.Controls.Add(rateCombo);
 
-        FlatButton addRes = new FlatButton();
-        addRes.Text = "添加自定义分辨率…";
-        addRes.Ghost = true;
-        addRes.Size = new Size(180, 32);
-        addRes.Location = new Point(20, 158);
-        addRes.Font = Theme.F9;
-        addRes.Click += delegate { OnAddCustomResolution(); };
-        cardA.Controls.Add(addRes);
+        addResBtn = new FlatButton();
+        addResBtn.Text = "添加自定义分辨率…";
+        addResBtn.Ghost = true;
+        addResBtn.Size = new Size(180, 32);
+        addResBtn.Location = new Point(20, 158);
+        addResBtn.Font = Theme.F9;
+        addResBtn.Click += delegate { OnAddCustomResolution(); };
+        cardA.Controls.Add(addResBtn);
 
         Card cardB = new Card();
         cardB.Title = "本地屏幕";
@@ -581,6 +583,19 @@ public class MainForm : Form
         schemeHint.Text = cfg.TopologyMode == 1
             ? "只盖住本地屏幕；远端照常看到并操作遮罩下的桌面。"
             : "独占拓扑：物理屏完全断开，只保留虚拟屏。";
+
+        // 遮罩方案不插虚拟屏，分辨率设置不适用
+        bool mask = cfg.TopologyMode == 1;
+        resCombo.Enabled = !mask;
+        rateCombo.Enabled = !mask;
+        addResBtn.Enabled = !mask;
+        resCombo.Invalidate();
+        rateCombo.Invalidate();
+        addResBtn.Invalidate();
+        cardA.Subtitle = mask
+            ? "遮罩方案不改分辨率：远端看到的就是本机真实桌面"
+            : "远端看到的显示器和分辨率（仅“断开物理屏”方案使用）";
+        cardA.Invalidate();
         UpdateEffectState();
     }
 

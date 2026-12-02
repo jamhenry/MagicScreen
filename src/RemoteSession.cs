@@ -185,6 +185,11 @@ public class RemoteSession
             DisplayInfo now = DisplayTopo.FindVirtualDisplay(3000);
             VirtualGdi = now != null ? now.GdiName : vd.GdiName;
 
+            int aw = c.ResWidth, ah = c.ResHeight, ahz = c.Refresh;
+            if (DisplayTopo.GetCurrentMode(VirtualGdi, out aw, out ah, out ahz))
+                Log.Write("虚拟屏实际分辨率：" + aw + "x" + ah + "@" + ahz
+                    + "（目标 " + c.ResWidth + "x" + c.ResHeight + "@" + c.Refresh + "）");
+
             ShieldOverlay.Hide(); // 断开方案不需要遮罩
 
             tickCounter = 0;
@@ -194,7 +199,7 @@ public class RemoteSession
             lock (gate)
             {
                 CurrentState = State.Active;
-                StatusText = "虚拟屏 " + c.ResWidth + "x" + c.ResHeight + "@" + c.Refresh
+                StatusText = "虚拟屏 " + aw + "x" + ah + "@" + ahz
                     + " · 物理屏已断开";
             }
             RaiseChanged();
