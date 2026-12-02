@@ -596,7 +596,7 @@ public class MainForm : Form
 
         AvatarBadge avatar = new AvatarBadge();
         avatar.Size = new Size(64, 64);
-        avatar.Location = new Point(24, 38);
+        avatar.Location = new Point(56, 38);
         avatar.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(avatar);
 
@@ -607,7 +607,7 @@ public class MainForm : Form
         ghName.BackColor = Theme.Card;
         ghName.AutoSize = true;
         ghName.Cursor = Cursors.Hand;
-        ghName.Location = new Point(106, 58);
+        ghName.Location = new Point(138, 58);
         ghName.Click += delegate { OpenProjectPage(); };
         cardGit.Controls.Add(ghName);
 
