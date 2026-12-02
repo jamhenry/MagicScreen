@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
@@ -91,8 +92,11 @@ public class Config
     public int  ResHeight  = 1080;
     public int  Refresh    = 60;
 
-    // ---- 本地屏显示效果（遮罩层始终启用） ----
-    public int  OverlayMode = 0;           // 0=全黑屏 1=遮罩图片
+    // ---- 防护方案 ----
+    // TopologyMode：0=断开物理屏（独占拓扑，显示器无信号待机） 1=遮罩层（扩展拓扑 + 覆盖物理屏）
+    public int  TopologyMode = 1;
+    public int  OverlayMode = 0;           // 遮罩样式：0=纯色（OverlayColor） 1=自定义图片（OverlayImage）
+    public string OverlayColor = "#000000";
     public string OverlayImage = "";       // 图片文件名，相对程序目录（选择时复制为 overlay.ext）
     public List<string> CustomPresets = new List<string>(); // 额外自定义分辨率 "WxH@Hz"，最多 4 个（第 5 个槽留给当前选择）
 
@@ -146,7 +150,9 @@ public class Config
             case "reswidth":     if (int.TryParse(v, out n)) ResWidth = n; break;
             case "resheight":    if (int.TryParse(v, out n)) ResHeight = n; break;
             case "refresh":      if (int.TryParse(v, out n)) Refresh = n; break;
+            case "topologymode": if (int.TryParse(v, out n)) TopologyMode = n; break;
             case "overlaymode":  if (int.TryParse(v, out n)) OverlayMode = n; break;
+            case "overlaycolor": OverlayColor = v; break;
             case "overlayimage": OverlayImage = v; break;
             case "custompresets":
                 CustomPresets.Clear();
@@ -174,8 +180,11 @@ public class Config
         lines.Add("ResWidth=" + ResWidth);
         lines.Add("ResHeight=" + ResHeight);
         lines.Add("Refresh=" + Refresh);
-        lines.Add("# 本地屏显示效果：0=全黑屏 1=遮罩图片（图片放在程序目录）");
+        lines.Add("# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（扩展+覆盖）");
+        lines.Add("TopologyMode=" + TopologyMode);
+        lines.Add("# 遮罩样式：0=纯色 1=图片（图片放在程序目录）");
         lines.Add("OverlayMode=" + OverlayMode);
+        lines.Add("OverlayColor=" + OverlayColor);
         lines.Add("OverlayImage=" + OverlayImage);
         lines.Add("CustomPresets=" + string.Join("|", CustomPresets.ToArray()));
         lines.Add("# 解除方式");
@@ -207,6 +216,8 @@ public class Config
         if (Refresh < 24) Refresh = 24;
         if (Refresh > 240) Refresh = 240;
         if (OverlayMode < 0 || OverlayMode > 1) OverlayMode = 0;
+        if (TopologyMode < 0 || TopologyMode > 1) TopologyMode = 1;
+        OverlayColor = NormalizeColor(OverlayColor);
         OverlayImage = OverlayImage == null ? "" : Path.GetFileName(OverlayImage.Trim());
         if (RequiredPresses < 2) RequiredPresses = 2;
         if (RequiredPresses > 20) RequiredPresses = 20;
@@ -228,6 +239,18 @@ public class Config
                 if (CustomPresets[j] == canon) { CustomPresets.RemoveAt(i); break; }
         }
         while (CustomPresets.Count > 4) CustomPresets.RemoveAt(CustomPresets.Count - 1);
+    }
+
+    // "#RRGGBB" 规范化（非法值回退纯黑，去掉 alpha）
+    public static string NormalizeColor(string s)
+    {
+        try
+        {
+            Color c = ColorTranslator.FromHtml((s ?? "").Trim());
+            c = Color.FromArgb(255, c);
+            return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
+        }
+        catch { return "#000000"; }
     }
 
     public static bool ParsePreset(string s, out int w, out int h, out int hz)

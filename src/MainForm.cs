@@ -36,13 +36,20 @@ public class MainForm : Form
     DarkCombo resCombo;
     DarkCombo rateCombo;
     DarkCombo pressCombo;
-    FlatButton blackBtn;
-    FlatButton imageBtn;
+    FlatButton schemePhysBtn;
+    FlatButton schemeMaskBtn;
+    FlatButton maskColorBtn;
+    FlatButton maskImageBtn;
     FlatButton overlayPickBtn;
     FlatButton overlayClearBtn;
+    Panel maskPanel;
+    Panel solidPanel;
     Panel overlayPanel;
+    Panel colorSwatch;
+    Label colorHex;
     Label overlayImageName;
-    Label blackHint;
+    Label schemeHint;
+    Label effectHint;
     FlatButton unlockKeyBtn;
     FlatButton hotkeyBtn;
     ToggleSwitch toggleStartMin;
@@ -97,7 +104,7 @@ public class MainForm : Form
         Controls.Add(title);
 
         Label sub = new Label();
-        sub.Text = "远程隐私屏 · 本地全黑或遮罩 · 远端虚拟显示器";
+        sub.Text = "远程隐私屏 · 断开物理屏或遮罩 · 远端虚拟显示器";
         sub.Font = Theme.F9;
         sub.ForeColor = Theme.SubText;
         sub.BackColor = Theme.Bg;
@@ -204,47 +211,98 @@ public class MainForm : Form
 
         Card cardB = new Card();
         cardB.Title = "本地屏幕";
-        cardB.Subtitle = "物理显示器上的效果，远程画面不受影响";
+        cardB.Subtitle = "物理显示器的处理方式，远端画面不受影响";
         cardB.ContentTop = 50;
         cardB.Location = new Point(24, 320);
-        cardB.Size = new Size(434, 200);
+        cardB.Size = new Size(434, 252);
         Controls.Add(cardB);
 
-        AddLabel(cardB, "显示效果", 20, 58, Theme.F9, Theme.SubText);
-        blackBtn = new FlatButton();
-        blackBtn.Text = "全黑屏";
-        blackBtn.Size = new Size(130, 36);
-        blackBtn.Location = new Point(118, 52);
-        blackBtn.Click += delegate { SetScreenEffect(false); };
-        cardB.Controls.Add(blackBtn);
+        AddLabel(cardB, "防护方案", 20, 58, Theme.F9, Theme.SubText);
+        schemePhysBtn = new FlatButton();
+        schemePhysBtn.Text = "断开物理屏";
+        schemePhysBtn.Size = new Size(140, 36);
+        schemePhysBtn.Location = new Point(118, 52);
+        schemePhysBtn.Click += delegate { SetTopology(0); };
+        cardB.Controls.Add(schemePhysBtn);
 
-        imageBtn = new FlatButton();
-        imageBtn.Text = "遮罩图片";
-        imageBtn.Size = new Size(130, 36);
-        imageBtn.Location = new Point(256, 52);
-        imageBtn.Click += delegate { SetScreenEffect(true); };
-        cardB.Controls.Add(imageBtn);
+        schemeMaskBtn = new FlatButton();
+        schemeMaskBtn.Text = "遮罩层";
+        schemeMaskBtn.Size = new Size(120, 36);
+        schemeMaskBtn.Location = new Point(268, 52);
+        schemeMaskBtn.Click += delegate { SetTopology(1); };
+        cardB.Controls.Add(schemeMaskBtn);
 
-        blackHint = new Label();
-        blackHint.Text = "本地屏只显示纯黑（背光仍亮），看不到桌面内容。";
-        blackHint.Font = Theme.F9;
-        blackHint.ForeColor = Theme.SubText;
-        blackHint.BackColor = Theme.Card;
-        blackHint.AutoSize = false;
-        blackHint.Size = new Size(394, 22);
-        blackHint.Location = new Point(20, 104);
-        cardB.Controls.Add(blackHint);
+        schemeHint = new Label();
+        schemeHint.Font = Theme.F9;
+        schemeHint.ForeColor = Theme.SubText;
+        schemeHint.BackColor = Theme.Card;
+        schemeHint.AutoSize = false;
+        schemeHint.Size = new Size(394, 22);
+        schemeHint.Location = new Point(20, 96);
+        cardB.Controls.Add(schemeHint);
 
-        // 遮罩图片设置行（仅图片模式显示，与 blackHint 共用同一块区域）
+        // 遮罩层专属选项（仅遮罩方案显示）
+        maskPanel = new Panel();
+        maskPanel.BackColor = Theme.Card;
+        maskPanel.Location = new Point(0, 120);
+        maskPanel.Size = new Size(434, 88);
+        cardB.Controls.Add(maskPanel);
+
+        AddLabel(maskPanel, "遮罩内容", 20, 12, Theme.F9, Theme.SubText);
+        maskColorBtn = new FlatButton();
+        maskColorBtn.Text = "纯色";
+        maskColorBtn.Size = new Size(96, 32);
+        maskColorBtn.Location = new Point(118, 6);
+        maskColorBtn.Click += delegate { SetMaskStyle(0); };
+        maskPanel.Controls.Add(maskColorBtn);
+
+        maskImageBtn = new FlatButton();
+        maskImageBtn.Text = "自定义图片";
+        maskImageBtn.Size = new Size(124, 32);
+        maskImageBtn.Location = new Point(224, 6);
+        maskImageBtn.Click += delegate { SetMaskStyle(1); };
+        maskPanel.Controls.Add(maskImageBtn);
+
+        // 纯色子行
+        solidPanel = new Panel();
+        solidPanel.BackColor = Theme.Card;
+        solidPanel.Location = new Point(0, 44);
+        solidPanel.Size = new Size(434, 40);
+        maskPanel.Controls.Add(solidPanel);
+
+        colorSwatch = new Panel();
+        colorSwatch.Size = new Size(24, 24);
+        colorSwatch.Location = new Point(118, 8);
+        solidPanel.Controls.Add(colorSwatch);
+
+        colorHex = new Label();
+        colorHex.Font = Theme.F9;
+        colorHex.ForeColor = Theme.Text;
+        colorHex.BackColor = Theme.Card;
+        colorHex.AutoSize = false;
+        colorHex.Size = new Size(96, 22);
+        colorHex.TextAlign = ContentAlignment.MiddleLeft;
+        colorHex.Location = new Point(150, 9);
+        solidPanel.Controls.Add(colorHex);
+
+        FlatButton pickColorBtn = new FlatButton();
+        pickColorBtn.Text = "选择颜色…";
+        pickColorBtn.Size = new Size(120, 32);
+        pickColorBtn.Font = Theme.F9;
+        pickColorBtn.Location = new Point(278, 4);
+        pickColorBtn.Click += delegate { PickOverlayColor(); };
+        solidPanel.Controls.Add(pickColorBtn);
+
+        // 图片子行
         overlayPanel = new Panel();
         overlayPanel.BackColor = Theme.Card;
-        overlayPanel.Location = new Point(0, 96);
-        overlayPanel.Size = new Size(434, 44);
-        cardB.Controls.Add(overlayPanel);
+        overlayPanel.Location = new Point(0, 44);
+        overlayPanel.Size = new Size(434, 40);
+        maskPanel.Controls.Add(overlayPanel);
 
         overlayPickBtn = new FlatButton();
         overlayPickBtn.Text = "选择图片…";
-        overlayPickBtn.Size = new Size(130, 32);
+        overlayPickBtn.Size = new Size(110, 32);
         overlayPickBtn.Font = Theme.F9;
         overlayPickBtn.Location = new Point(118, 4);
         overlayPickBtn.Click += delegate { PickOverlayImage(); };
@@ -257,9 +315,9 @@ public class MainForm : Form
         overlayImageName.BackColor = Theme.Card;
         overlayImageName.AutoSize = false;
         overlayImageName.AutoEllipsis = true;
-        overlayImageName.Size = new Size(100, 22);
+        overlayImageName.Size = new Size(96, 22);
         overlayImageName.TextAlign = ContentAlignment.MiddleLeft;
-        overlayImageName.Location = new Point(258, 11);
+        overlayImageName.Location = new Point(234, 11);
         overlayPanel.Controls.Add(overlayImageName);
 
         overlayClearBtn = new FlatButton();
@@ -267,23 +325,22 @@ public class MainForm : Form
         overlayClearBtn.Ghost = true;
         overlayClearBtn.Size = new Size(64, 32);
         overlayClearBtn.Font = Theme.F9;
-        overlayClearBtn.Location = new Point(360, 4);
+        overlayClearBtn.Location = new Point(344, 4);
         overlayClearBtn.Click += delegate
         {
             cfg.OverlayImage = "";
-            overlayImageName.Text = "未选择";
+            UpdateEffectState();
         };
         overlayPanel.Controls.Add(overlayClearBtn);
 
-        Label cardHint = new Label();
-        cardHint.Text = "遮罩图片会完整盖住物理屏，让本地看起来仍像普通桌面。";
-        cardHint.Font = Theme.F9;
-        cardHint.ForeColor = Theme.SubText;
-        cardHint.BackColor = Theme.Card;
-        cardHint.AutoSize = false;
-        cardHint.Size = new Size(394, 24);
-        cardHint.Location = new Point(20, 160);
-        cardB.Controls.Add(cardHint);
+        effectHint = new Label();
+        effectHint.Font = Theme.F9;
+        effectHint.ForeColor = Theme.SubText;
+        effectHint.BackColor = Theme.Card;
+        effectHint.AutoSize = false;
+        effectHint.Size = new Size(394, 32);
+        effectHint.Location = new Point(20, 214);
+        cardB.Controls.Add(effectHint);
     }
 
     // ------------------------------------------------------------------
@@ -453,7 +510,7 @@ public class MainForm : Form
             SaveFromUi();
             WarnOverlayIncomplete();
             ctx.Toast("设置已保存", cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
-                + " · " + (cfg.OverlayMode == 1 ? "遮罩图片" : "全黑屏"));
+                + " · " + SchemeText());
         };
         Controls.Add(saveBtn);
 
@@ -486,8 +543,9 @@ public class MainForm : Form
         loading = true;
         try
         {
-            SetScreenEffect(cfg.OverlayMode == 1);
-            overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
+            SetTopology(cfg.TopologyMode);
+            SetMaskStyle(cfg.OverlayMode);
+            UpdateEffectState();
             int presses = cfg.RequiredPresses;
             if (presses < 2) presses = 2;
             if (presses > 10) presses = 10;
@@ -504,29 +562,90 @@ public class MainForm : Form
 
     void SaveFromUi()
     {
-        cfg.OverlayMode = imageBtn.Selected ? 1 : 0;
+        cfg.TopologyMode = schemeMaskBtn.Selected ? 1 : 0;
+        cfg.OverlayMode = maskImageBtn.Selected ? 1 : 0;
         cfg.StartMinimized = toggleStartMin.Checked;
         cfg.AutoStart = toggleAutoStart.Checked;
         cfg.RequiredPresses = pressCombo.SelectedIndex >= 0 ? pressCombo.SelectedIndex + 2 : cfg.RequiredPresses;
         ctx.SaveConfig(cfg);
     }
 
-    void SetScreenEffect(bool image)
+    void SetTopology(int mode)
     {
-        cfg.OverlayMode = image ? 1 : 0;
-        blackBtn.Selected = !image;
-        imageBtn.Selected = image;
-        blackBtn.Invalidate();
-        imageBtn.Invalidate();
-        blackHint.Visible = !image;
-        overlayPanel.Visible = image;
+        cfg.TopologyMode = mode == 0 ? 0 : 1;
+        schemePhysBtn.Selected = cfg.TopologyMode == 0;
+        schemeMaskBtn.Selected = cfg.TopologyMode == 1;
+        schemePhysBtn.Invalidate();
+        schemeMaskBtn.Invalidate();
+        maskPanel.Visible = cfg.TopologyMode == 1;
+        schemeHint.Text = cfg.TopologyMode == 1
+            ? "虚拟屏作为主屏，物理屏扩展后被遮罩盖住。"
+            : "独占拓扑：物理屏完全断开，只保留虚拟屏。";
+        UpdateEffectState();
+    }
+
+    void SetMaskStyle(int style)
+    {
+        cfg.OverlayMode = style == 0 ? 0 : 1;
+        maskColorBtn.Selected = cfg.OverlayMode == 0;
+        maskImageBtn.Selected = cfg.OverlayMode == 1;
+        maskColorBtn.Invalidate();
+        maskImageBtn.Invalidate();
+        solidPanel.Visible = cfg.OverlayMode == 0;
+        overlayPanel.Visible = cfg.OverlayMode == 1;
+        UpdateEffectState();
+    }
+
+    void UpdateEffectState()
+    {
+        colorSwatch.BackColor = ParseOverlayColor(cfg.OverlayColor);
+        colorHex.Text = Config.NormalizeColor(cfg.OverlayColor);
+        overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
+        bool mask = cfg.TopologyMode == 1;
+        effectHint.Location = new Point(20, mask ? 214 : 124);
+        if (!mask)
+            effectHint.Text = "物理显示器完全断开（无信号待机），远端只看到虚拟屏。";
+        else if (cfg.OverlayMode == 0)
+            effectHint.Text = "纯色遮罩盖住物理屏，本地看不到桌面内容（背光仍亮）。";
+        else if (string.IsNullOrEmpty(cfg.OverlayImage))
+            effectHint.Text = "尚未选择图片，开启时将回退为纯色遮罩。";
+        else
+            effectHint.Text = "图片遮罩完整覆盖物理屏，本地看起来仍像普通桌面。";
+    }
+
+    Color ParseOverlayColor(string s)
+    {
+        try { return ColorTranslator.FromHtml(Config.NormalizeColor(s)); }
+        catch { return Color.Black; }
+    }
+
+    string SchemeText()
+    {
+        if (cfg.TopologyMode == 0) return "断开物理屏";
+        return cfg.OverlayMode == 1
+            ? "遮罩图片"
+            : "遮罩纯色 " + Config.NormalizeColor(cfg.OverlayColor);
+    }
+
+    void PickOverlayColor()
+    {
+        using (ColorDialog dlg = new ColorDialog())
+        {
+            dlg.FullOpen = true;
+            dlg.Color = ParseOverlayColor(cfg.OverlayColor);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            cfg.OverlayColor = "#" + dlg.Color.R.ToString("X2")
+                + dlg.Color.G.ToString("X2") + dlg.Color.B.ToString("X2");
+            UpdateEffectState();
+        }
     }
 
     void WarnOverlayIncomplete()
     {
-        if (cfg.OverlayMode == 1 && string.IsNullOrEmpty(cfg.OverlayImage))
+        if (cfg.TopologyMode == 1 && cfg.OverlayMode == 1
+            && string.IsNullOrEmpty(cfg.OverlayImage))
             MessageBox.Show(this,
-                "已选择“遮罩图片”，但还没有选择图片。\n开启后将回退为全黑屏。",
+                "已选择“自定义图片”，但还没有选择图片。\n开启后将回退为纯色遮罩。",
                 "遮罩图片未选择", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -553,7 +672,7 @@ public class MainForm : Form
                     try { File.Delete(Path.Combine(Config.DirPath, cfg.OverlayImage)); } catch { }
                 }
                 cfg.OverlayImage = destName;
-                overlayImageName.Text = destName;
+                UpdateEffectState();
                 ctx.Toast("遮罩图片已设置", destName + "（保存后生效）");
             }
             catch (Exception ex)

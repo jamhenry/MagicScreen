@@ -1,6 +1,7 @@
 """配置：与 Windows 版 MagicScreen.ini 键名兼容的扁平 INI。
 
-本地物理屏效果只有两种：全黑屏（默认）/ 遮罩图片。
+防护方案：0=断开物理屏（独占） 1=遮罩层（扩展 + 覆盖）。
+遮罩层样式：0=纯色（OverlayColor） 1=图片（OverlayImage）。
 """
 
 import os
@@ -113,6 +114,21 @@ def normalize_image_name(s):
     return os.path.basename(s)
 
 
+def normalize_color(s):
+    """'#RRGGBB' 规范化（接受 6 位/3 位十六进制，可省略 #）；非法返回 '#000000'。"""
+    if not s:
+        return "#000000"
+    t = str(s).strip().lower()
+    if not t.startswith("#"):
+        t = "#" + t
+    m = re.fullmatch(r"#([0-9a-f]{3})", t)
+    if m:
+        t = "#" + "".join(c * 2 for c in m.group(1))
+    if re.fullmatch(r"#[0-9a-f]{6}", t):
+        return "#" + t[1:].upper()
+    return "#000000"
+
+
 def overlay_image_path(name):
     name = normalize_image_name(name)
     return CONFIG_DIR / name if name else None
@@ -120,8 +136,11 @@ def overlay_image_path(name):
 
 class Config:
     def __init__(self):
-        # 本地物理屏效果：0=全黑屏 1=遮罩图片
+        # 防护方案：0=断开物理屏（独占） 1=遮罩层（扩展+覆盖）
+        self.topology_mode = 1
+        # 遮罩层样式：0=纯色 1=遮罩图片
         self.overlay_mode = 0
+        self.overlay_color = "#000000"
         self.overlay_image = ""         # 文件名，存放在配置目录
         self.virtual_output = ""        # 为空时自动探测（Virtual-* / DUMMY* / vkms*）
         self.virtual_width = 1920
@@ -157,7 +176,9 @@ class Config:
         return self
 
     def _apply(self, v):
+        self.topology_mode = _as_int(v.get("topologymode"), self.topology_mode)
         self.overlay_mode = _as_int(v.get("overlaymode"), self.overlay_mode)
+        self.overlay_color = v.get("overlaycolor", self.overlay_color)
         self.overlay_image = v.get("overlayimage", self.overlay_image)
         self.virtual_output = v.get("virtualoutput", self.virtual_output).strip()
         self.virtual_width = _as_int(v.get("virtualwidth"), self.virtual_width)
@@ -175,7 +196,10 @@ class Config:
         self.autostart = _as_bool(v.get("autostart"), self.autostart)
 
     def clamp(self):
+        if self.topology_mode not in (0, 1):
+            self.topology_mode = 1
         self.overlay_mode = 1 if self.overlay_mode == 1 else 0
+        self.overlay_color = normalize_color(self.overlay_color)
         self.overlay_image = normalize_image_name(self.overlay_image)
         self.unlock_key = (
             normalize_unlock_key(self.unlock_key) or DEFAULT_UNLOCK_KEY
@@ -198,8 +222,11 @@ class Config:
         path.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             "# MagicScreen 魔屏 (Linux) 配置文件",
-            "# 本地屏显示效果：0=全黑屏 1=遮罩图片",
+            "# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（扩展+覆盖）",
+            "TopologyMode=%d" % self.topology_mode,
+            "# 遮罩样式：0=纯色 1=图片（图片放在配置目录）",
             "OverlayMode=%d" % self.overlay_mode,
+            "OverlayColor=%s" % self.overlay_color,
             "OverlayImage=%s" % self.overlay_image,
             "VirtualOutput=%s" % self.virtual_output,
             "VirtualWidth=%d" % self.virtual_width,

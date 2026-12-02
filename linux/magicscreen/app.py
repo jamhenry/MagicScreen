@@ -88,14 +88,18 @@ def run_selftest(cfg):
     add(normalize_unlock_key(cfg.unlock_key) is not None,
         "解锁键配置", cfg.unlock_key)
     add(parse_hotkey(cfg.hotkey) is not None, "备用热键配置", cfg.hotkey)
-    lines.append(
-        "        本地屏显示效果：%s"
-        % ("遮罩图片" if cfg.overlay_mode == 1 else "全黑屏")
-    )
-    if cfg.overlay_mode == 1:
-        p = overlay_image_path(cfg.overlay_image)
-        add(p is not None and p.exists(), "遮罩图片",
-            str(p) if p is not None else "未配置")
+    if cfg.topology_mode == 0:
+        lines.append("        本地屏方案：断开物理屏（独占，无信号）")
+    else:
+        lines.append(
+            "        本地屏方案：遮罩层 — %s"
+            % ("图片 %s" % cfg.overlay_image if cfg.overlay_mode == 1
+               else "纯色 %s" % cfg.overlay_color)
+        )
+        if cfg.overlay_mode == 1:
+            p = overlay_image_path(cfg.overlay_image)
+            add(p is not None and p.exists(), "遮罩图片",
+                str(p) if p is not None else "未配置")
     add(not os.path.exists(str(SNAPSHOT_PATH)), "当前无遗留会话快照",
         "存在快照：说明上次未正常结束，启动时会自动恢复"
         if os.path.exists(str(SNAPSHOT_PATH)) else "无")

@@ -116,7 +116,7 @@ static class Program
     static void RunOverlayPreview(Config cfg, int seconds)
     {
         Log.Write("遮罩预览：" + seconds + " 秒，"
-            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "全黑"));
+            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
         using (Form host = new Form())
         {
             host.ShowInTaskbar = false;
@@ -941,7 +941,10 @@ public static class SelfTest
             lines.Add("MagicScreen 自检 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             lines.Add("程序目录：" + Config.DirPath);
             lines.Add("配置：分辨率 " + cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
-                + "，效果=" + (cfg.OverlayMode == 1 ? "遮罩图片" : "全黑屏")
+                + "，方案=" + (cfg.TopologyMode == 1
+                    ? (cfg.OverlayMode == 1 ? "遮罩层（图片 " + cfg.OverlayImage + "）"
+                                            : "遮罩层（纯色 " + cfg.OverlayColor + "）")
+                    : "断开物理屏")
                 + "，热键=" + cfg.Hotkey
                 + "，解锁键=" + cfg.UnlockKey + "×" + cfg.RequiredPresses);
 

@@ -1,5 +1,9 @@
 """防护会话状态机：开启、停止、看门狗、崩溃恢复。
 
+防护方案（TopologyMode）：
+- 0 = 断开物理屏：独占拓扑，物理输出全部关闭（无信号待机），只保留虚拟屏
+- 1 = 遮罩层：虚拟屏主屏 + 物理屏扩展，再盖纯色/图片遮罩
+
 Wi-Fi 断连/应用崩溃后，只要 topology.snapshot 还在，
 下次启动（或执行 `magicscreen off`）会先恢复显示布局。
 """
@@ -143,21 +147,31 @@ class Session:
             self._virt_fail = 0
             notes.append("虚拟屏 %s（%s）" % (virt.name, mode))
 
-            # 物理屏保持点亮并右移，供遮罩层覆盖
-            self.physical_count = self._place_physical(outs, virt.name, cfg.virtual_width)
-            if self.physical_count == 0:
-                notes.append("物理屏未点亮（检查显示器电源/信号线）")
-
-            # 本地遮罩：全黑 / 图片
-            if self.overlay is None:
-                notes.append("命令行模式无法显示遮罩（请用图形界面开启）")
-            elif self.physical_count > 0:
-                ov_ok, ov_msg = self.overlay.show(cfg)
-                notes.append(ov_msg)
-                if not ov_ok:
-                    notes.append("遮罩层失败：物理屏将显示桌面内容")
+            if cfg.topology_mode == 0:
+                # 方案一：断开物理屏——虚拟屏独占，物理输出全部关闭
+                if self.overlay is not None:
+                    self.overlay.hide()  # 清掉可能残留的预览遮罩
+                self.physical_count = self._disconnect_physical(outs, virt.name)
+                if self.physical_count > 0:
+                    notes.append("物理屏已断开（%d 台）" % self.physical_count)
+                else:
+                    notes.append("无物理屏需要断开")
             else:
-                notes.append("无物理屏需要遮罩")
+                # 方案二：遮罩层——物理屏保持点亮并右移，供遮罩层覆盖
+                self.physical_count = self._place_physical(outs, virt.name, cfg.virtual_width)
+                if self.physical_count == 0:
+                    notes.append("物理屏未点亮（检查显示器电源/信号线）")
+
+                # 本地遮罩：纯色 / 图片
+                if self.overlay is None:
+                    notes.append("命令行模式无法显示遮罩（请用图形界面开启）")
+                elif self.physical_count > 0:
+                    ov_ok, ov_msg = self.overlay.show(cfg)
+                    notes.append(ov_msg)
+                    if not ov_ok:
+                        notes.append("遮罩层失败：物理屏将显示桌面内容")
+                else:
+                    notes.append("无物理屏需要遮罩")
 
             self.started_at = time.time()
             self.state = "active"
@@ -248,6 +262,24 @@ class Session:
             x += o.width or 1920
         return count
 
+    def _disconnect_physical(self, outs, virt_name):
+        """关闭全部物理输出（虚拟屏保持点亮）；返回已断开的物理屏数量。"""
+        count = 0
+        for o in outs:
+            if not o.connected or o.name == virt_name:
+                continue
+            if xr.is_virtual_name(o.name):
+                continue
+            if o.active:
+                ok, msg = xr.run_xrandr(["--output", o.name, "--off"])
+                if ok:
+                    count += 1
+                else:
+                    log("断开物理输出失败：%s（%s）" % (o.name, msg))
+            else:
+                count += 1
+        return count
+
     def _reset(self):
         self.state = "idle"
         self.started_at = None
@@ -319,8 +351,31 @@ class Session:
             else:
                 self.virtual_applied = True
                 self._virt_fail = 0
-                self.physical_count = self._place_physical(
-                    outs, self.virtual_name, cfg.virtual_width
+                if cfg.topology_mode == 0:
+                    self.physical_count = self._disconnect_physical(
+                        outs, self.virtual_name
+                    )
+                else:
+                    self.physical_count = self._place_physical(
+                        outs, self.virtual_name, cfg.virtual_width
+                    )
+            return
+
+        # 方案一：物理输出被系统/其他软件重新点亮时，再次断开
+        if cfg.topology_mode == 0:
+            phys_on = False
+            for o in outs:
+                if not o.connected or o.name == self.virtual_name:
+                    continue
+                if xr.is_virtual_name(o.name):
+                    continue
+                if o.active:
+                    phys_on = True
+                    break
+            if phys_on:
+                log("看门狗：检测到物理输出重新点亮，重新断开")
+                self.physical_count = self._disconnect_physical(
+                    outs, self.virtual_name
                 )
 
 

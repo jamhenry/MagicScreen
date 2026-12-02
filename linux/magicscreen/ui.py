@@ -16,6 +16,7 @@ from . import xrandr as xr
 from .config import (
     CONFIG_DIR,
     hotkey_name,
+    normalize_color,
     normalize_unlock_key,
     overlay_image_path,
 )
@@ -66,6 +67,11 @@ switch:checked { background-color: #10b981; }
 
 def _asset(name):
     return os.path.join(_ASSET_DIR, name)
+
+
+def _rgb(value):
+    c = normalize_color(value)
+    return (int(c[1:3], 16) / 255.0, int(c[3:5], 16) / 255.0, int(c[5:7], 16) / 255.0)
 
 
 class MainWindow(Gtk.Window):
@@ -147,7 +153,7 @@ class MainWindow(Gtk.Window):
         tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         tb.pack_start(self._label("MagicScreen 魔屏", "ms-title", wrap=False), False, False, 0)
         tb.pack_start(
-            self._label("远程隐私屏 · 本地全黑或遮罩 · 仅支持 X11（Wayland 请改用 Xorg）", "ms-sub"),
+            self._label("远程隐私屏 · 断开物理屏或遮罩 · 仅支持 X11（Wayland 请改用 Xorg）", "ms-sub"),
             False, False, 0,
         )
         header.pack_start(tb, True, True, 0)
@@ -193,7 +199,7 @@ class MainWindow(Gtk.Window):
         eb, box = self._card("虚拟屏")
         box.pack_start(
             self._label(
-                "开启防护后远程软件连接的是这块虚拟屏；物理屏保持点亮并被遮盖，"
+                "开启防护后远程软件连接的是这块虚拟屏；物理屏按下方方案断开或遮盖，"
                 "远程看不到本地画面。",
                 "ms-desc",
             ),
@@ -225,18 +231,47 @@ class MainWindow(Gtk.Window):
     def _build_display_card(self):
         eb, box = self._card("本地屏幕")
         box.pack_start(
-            self._label("物理显示器上的效果，远程画面不受影响。", "ms-desc"),
+            self._label("物理显示器的处理方式，远程画面不受影响。", "ms-desc"),
             False, False, 0,
         )
         row = self._hbox()
-        self.black_radio = Gtk.RadioButton.new_with_label(None, "全黑屏")
-        self.image_radio = Gtk.RadioButton.new_with_label_from_widget(
-            self.black_radio, "遮罩图片"
+        self.phys_radio = Gtk.RadioButton.new_with_label(None, "断开物理屏")
+        self.mask_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.phys_radio, "遮罩层"
         )
-        self.black_radio.connect("toggled", self._on_overlay_style_toggled)
-        row.pack_start(self.black_radio, False, False, 6)
-        row.pack_start(self.image_radio, False, False, 6)
+        self.phys_radio.connect("toggled", self._on_topology_toggled)
+        row.pack_start(self.phys_radio, False, False, 6)
+        row.pack_start(self.mask_radio, False, False, 6)
         box.pack_start(row, False, False, 0)
+
+        # 遮罩层专属选项（仅遮罩方案显示）
+        self.mask_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.mask_box.set_no_show_all(True)
+        box.pack_start(self.mask_box, False, False, 0)
+
+        style_row = self._hbox()
+        self.solid_radio = Gtk.RadioButton.new_with_label(None, "纯色")
+        self.image_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.solid_radio, "自定义图片"
+        )
+        self.solid_radio.connect("toggled", self._on_mask_style_toggled)
+        style_row.pack_start(self.solid_radio, False, False, 6)
+        style_row.pack_start(self.image_radio, False, False, 6)
+        self.mask_box.pack_start(style_row, False, False, 0)
+
+        self.solid_row = self._hbox()
+        self.solid_row.set_no_show_all(True)
+        self.color_swatch = Gtk.DrawingArea()
+        self.color_swatch.set_size_request(24, 24)
+        self.color_swatch.connect("draw", self._draw_color_swatch)
+        self.solid_row.pack_start(self.color_swatch, False, False, 0)
+        self.color_label = self._label("#000000", "ms-desc", wrap=False)
+        self.solid_row.pack_start(self.color_label, False, False, 6)
+        self.color_btn = Gtk.Button(label="选择颜色…")
+        self.color_btn.get_style_context().add_class("ms-ghost")
+        self.color_btn.connect("clicked", self._pick_overlay_color)
+        self.solid_row.pack_start(self.color_btn, False, False, 0)
+        self.mask_box.pack_start(self.solid_row, False, False, 0)
 
         self.image_row = self._hbox()
         self.image_row.set_no_show_all(True)
@@ -251,7 +286,7 @@ class MainWindow(Gtk.Window):
         self.clear_img_btn.get_style_context().add_class("ms-ghost")
         self.clear_img_btn.connect("clicked", self._clear_overlay_image)
         self.image_row.pack_end(self.clear_img_btn, False, False, 0)
-        box.pack_start(self.image_row, False, False, 0)
+        self.mask_box.pack_start(self.image_row, False, False, 0)
 
         prev_row = self._hbox()
         self.preview_btn = Gtk.Button(label="预览 5 秒")
@@ -261,7 +296,7 @@ class MainWindow(Gtk.Window):
         prev_row.pack_start(
             self._label("本地全屏预览，5 秒后自动消失", "ms-desc"), True, True, 0
         )
-        box.pack_start(prev_row, False, False, 0)
+        self.mask_box.pack_start(prev_row, False, False, 0)
         return eb
 
     def _build_unlock_card(self):
@@ -347,10 +382,14 @@ class MainWindow(Gtk.Window):
         cfg = self.cfg
         self._select_combo(self.res_combo, "%dx%d" % (cfg.virtual_width, cfg.virtual_height))
         self._select_combo(self.refresh_combo, str(cfg.virtual_refresh))
+        if cfg.topology_mode == 0:
+            self.phys_radio.set_active(True)
+        else:
+            self.mask_radio.set_active(True)
         if cfg.overlay_mode == 1:
             self.image_radio.set_active(True)
         else:
-            self.black_radio.set_active(True)
+            self.solid_radio.set_active(True)
         self.img_name_label.set_text(cfg.overlay_image or "未选择")
         self._update_overlay_panels()
         self.unlock_btn.set_label(cfg.unlock_key)
@@ -371,6 +410,7 @@ class MainWindow(Gtk.Window):
             cfg.virtual_refresh = int(self.refresh_combo.get_active_text())
         except Exception:
             pass
+        cfg.topology_mode = 0 if self.phys_radio.get_active() else 1
         cfg.overlay_mode = 1 if self.image_radio.get_active() else 0
         cfg.required_presses = int(self.press_spin.get_value())
         gi = self.gap_combo.get_active()
@@ -389,7 +429,13 @@ class MainWindow(Gtk.Window):
         self._sync_from_config()
         log("设置已保存")
         if toast:
-            self.show_toast("设置已保存（修改在下次开启防护时生效）")
+            if cfg.topology_mode == 0:
+                scheme = "断开物理屏"
+            elif cfg.overlay_mode == 1:
+                scheme = "遮罩图片"
+            else:
+                scheme = "遮罩纯色 %s" % cfg.overlay_color
+            self.show_toast("设置已保存：%s（下次开启防护时生效）" % scheme)
         return True
 
     # ---- 交互 ----
@@ -412,11 +458,58 @@ class MainWindow(Gtk.Window):
             self.hotkey_btn.set_label(value)
 
     # ---- 遮罩层 ----
-    def _on_overlay_style_toggled(self, *_):
+    def _on_topology_toggled(self, *_):
+        self._update_overlay_panels()
+
+    def _on_mask_style_toggled(self, *_):
         self._update_overlay_panels()
 
     def _update_overlay_panels(self):
-        self.image_row.set_visible(self.image_radio.get_active())
+        mask = self.mask_radio.get_active()
+        image = self.image_radio.get_active()
+        self.color_label.set_text(normalize_color(self.cfg.overlay_color))
+        self.color_swatch.queue_draw()
+        for widget, vis in (
+            (self.mask_box, mask),
+            (self.solid_row, mask and not image),
+            (self.image_row, mask and image),
+        ):
+            if vis:
+                widget.show_all()
+            else:
+                widget.hide()
+
+    def _draw_color_swatch(self, area, cr):
+        r, g, b = _rgb(self.cfg.overlay_color)
+        cr.set_source_rgb(r, g, b)
+        cr.rectangle(0, 0, area.get_allocated_width(), area.get_allocated_height())
+        cr.fill()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.25)
+        cr.set_line_width(1.0)
+        cr.rectangle(
+            0.5, 0.5,
+            area.get_allocated_width() - 1.0, area.get_allocated_height() - 1.0,
+        )
+        cr.stroke()
+        return False
+
+    def _pick_overlay_color(self, *_):
+        dlg = Gtk.ColorChooserDialog(title="选择遮罩颜色", transient_for=self)
+        r, g, b = _rgb(self.cfg.overlay_color)
+        dlg.set_rgba(Gdk.RGBA(red=r, green=g, blue=b, alpha=1.0))
+        try:
+            if dlg.run() != Gtk.ResponseType.OK:
+                return
+            rgba = dlg.get_rgba()
+        finally:
+            dlg.destroy()
+        self.cfg.overlay_color = "#%02X%02X%02X" % (
+            int(round(rgba.red * 255)),
+            int(round(rgba.green * 255)),
+            int(round(rgba.blue * 255)),
+        )
+        self._update_overlay_panels()
+        self.show_toast("遮罩颜色已设置（保存后生效）")
 
     def _pick_overlay_image(self, *_):
         dlg = Gtk.FileChooserDialog(

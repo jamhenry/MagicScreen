@@ -1,9 +1,9 @@
 """物理屏遮罩层（Linux，X11 + GTK3）。
 
 远程防护期间为每块物理显示器创建全屏置顶窗口（主屏通常是虚拟屏，跳过）：
-- 全黑屏：纯黑铺底
-- 图片：OverlayImage（存放在配置目录），先铺黑底再等比铺满（cover），
-  图片透明区域被黑底填住，不会透出桌面。
+- 纯色：OverlayColor 铺满
+- 图片：OverlayImage（存放在配置目录），先铺底色再等比铺满（cover），
+  图片透明区域被底色填住，不会透出桌面。
 
 GTK 窗口只能在其主循环线程创建/销毁：会话在工作线程调用 show()/hide() 时，
 经 GLib.idle_add 封送并等待完成。
@@ -11,7 +11,7 @@ GTK 窗口只能在其主循环线程创建/销毁：会话在工作线程调用
 
 import threading
 
-from .config import overlay_image_path
+from .config import normalize_color, overlay_image_path
 from .log import log
 
 try:
@@ -32,6 +32,7 @@ class ShieldOverlayHost:
         self._wins = []
         self._visible = False
         self._pixbuf = None
+        self._color = (0.0, 0.0, 0.0)
         self._cfg = None
         self._skip_primary = True
         self._key = ""
@@ -98,19 +99,29 @@ class ShieldOverlayHost:
         except Exception:
             return ""
 
+    @staticmethod
+    def _parse_color(value):
+        c = normalize_color(value)
+        return (
+            int(c[1:3], 16) / 255.0,
+            int(c[3:5], 16) / 255.0,
+            int(c[5:7], 16) / 255.0,
+        )
+
     def _create(self, cfg, skip_primary=True):
         self._destroy()
         pixbuf = None
         image_name = cfg.overlay_image
+        color_hex = normalize_color(cfg.overlay_color)
         if cfg.overlay_mode == 1 and image_name:
             path = overlay_image_path(image_name)
             if path is not None and path.exists():
                 try:
                     pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
                 except Exception as e:
-                    log("遮罩图片加载失败：%s（回退全黑）" % e)
+                    log("遮罩图片加载失败：%s（回退纯色）" % e)
             else:
-                log("遮罩图片不存在：%s（回退全黑）" % path)
+                log("遮罩图片不存在：%s（回退纯色）" % path)
 
         wins = []
         try:
@@ -155,18 +166,19 @@ class ShieldOverlayHost:
 
         self._wins = wins
         self._pixbuf = pixbuf
+        self._color = self._parse_color(color_hex)
         self._cfg = cfg
         self._skip_primary = skip_primary
         self._key = self._monitor_key()
         self._visible = True
-        kind = "图片 %s" % image_name if pixbuf is not None else "全黑"
+        kind = "图片 %s" % image_name if pixbuf is not None else "纯色 %s" % color_hex
         log("遮罩层：%s（%d 块物理屏）" % (kind, len(wins)))
         return True, "遮罩层：%s（%d 块物理屏）" % (kind, len(wins))
 
     def _on_draw(self, area, cr):
         alloc = area.get_allocation()
         w, h = alloc.width, alloc.height
-        cr.set_source_rgb(0.0, 0.0, 0.0)
+        cr.set_source_rgb(*self._color)
         cr.paint()
         pb = self._pixbuf
         if pb is None:
@@ -190,6 +202,7 @@ class ShieldOverlayHost:
         self._wins = []
         self._visible = False
         self._pixbuf = None
+        self._color = (0.0, 0.0, 0.0)
         self._key = ""
         for w in wins:
             try:

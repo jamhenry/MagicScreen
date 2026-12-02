@@ -396,6 +396,84 @@ public static class DisplayTopo
             && a.sourceInfo.id == b.sourceInfo.id;
     }
 
+    // 独占：只保留虚拟屏一条活动路径，物理输出全部断开（显示器无信号待机）。
+    public static bool ApplyVirtualOnly(DisplayInfo vd, int w, int h, int hz, out string detail)
+    {
+        detail = "";
+        DisplayInfo cur = FindVirtualDisplay(3000);
+        if (cur == null) cur = vd;
+
+        string modeDetail = "";
+        bool modeOk = SetMode(cur.GdiName, w, h, hz, false, out modeDetail);
+        if (!modeOk) Log.Write("ApplyVirtualOnly 设分辨率失败（先继续拓扑）：" + modeDetail);
+
+        DISPLAYCONFIG_PATH_INFO[] paths;
+        DISPLAYCONFIG_MODE_INFO[] modes;
+        int err;
+        if (!QueryRaw(QDC_ONLY_ACTIVE_PATHS, out paths, out modes, out err))
+        {
+            detail = "读取当前拓扑失败（" + err + "）";
+            return false;
+        }
+        int vpidx = FindVirtualPathIndex(paths, cur);
+        if (vpidx < 0)
+        {
+            detail = "未找到虚拟屏活动路径";
+            return false;
+        }
+
+        // 只提交虚拟屏这一条路径：未提交的物理路径会被系统断开
+        DISPLAYCONFIG_PATH_INFO vp = paths[vpidx];
+        List<DISPLAYCONFIG_MODE_INFO> keep = new List<DISPLAYCONFIG_MODE_INFO>();
+        uint ti = vp.targetInfo.modeInfoIdx;
+        if (ti != DISPLAYCONFIG_MODE_IDX_INVALID && ti < (uint)modes.Length)
+        {
+            vp.targetInfo.modeInfoIdx = (uint)keep.Count;
+            keep.Add(modes[ti]);
+        }
+        uint si = vp.sourceInfo.modeInfoIdx;
+        if (si != DISPLAYCONFIG_MODE_IDX_INVALID && si < (uint)modes.Length)
+        {
+            DISPLAYCONFIG_MODE_INFO sm = modes[si];
+            sm.sourceMode.position.x = 0;
+            sm.sourceMode.position.y = 0;
+            vp.sourceInfo.modeInfoIdx = (uint)keep.Count;
+            keep.Add(sm);
+        }
+
+        int rc = ValidateAndApply(new DISPLAYCONFIG_PATH_INFO[] { vp }, keep.ToArray());
+        if (rc != 0)
+        {
+            detail = "设置独占拓扑失败（代码 " + rc + "）" + (modeOk ? "" : "；" + modeDetail);
+            Log.Write("ApplyVirtualOnly SetDisplayConfig rc=" + rc);
+            return false;
+        }
+
+        Thread.Sleep(400);
+        if (!modeOk)
+        {
+            DisplayInfo again = FindVirtualDisplay(3000);
+            if (again != null) modeOk = SetMode(again.GdiName, w, h, hz, false, out modeDetail);
+        }
+
+        int virt = 0, phys = 0;
+        foreach (DisplayInfo di in GetActiveDisplays())
+        {
+            if (di.IsVirtual) virt++;
+            else phys++;
+        }
+        Log.Write("独占拓扑结果：虚拟屏 " + virt + " 台，物理屏 " + phys + " 台");
+        if (virt == 0)
+        {
+            detail = "虚拟屏不在活动拓扑中";
+            return false;
+        }
+        detail = phys > 0
+            ? "仍检测到 " + phys + " 台物理屏（系统稍后可能断开）"
+            : (modeOk ? "物理屏已断开" : ("物理屏已断开，但分辨率未生效：" + modeDetail));
+        return true;
+    }
+
     // 扩展：虚拟屏移到 (0,0) 做主屏，物理屏依次排在右侧。
     // 注意不能只按「当前活动路径」推排：物理屏可能被系统或上一次会话留在
     // 未激活状态，那样配置里根本没有它，扩展会退化成虚拟屏单屏（物理屏黑屏、
