@@ -62,6 +62,9 @@ public class MainForm : Form
 
     FlatButton primaryBtn;
     FlatButton testBtn;
+    Card cardStart;
+    Label modeLabel;
+    Panel modeSwatch;
 
     public MainForm(AppCtx context, Config config)
     {
@@ -75,7 +78,7 @@ public class MainForm : Form
         Text = "MagicScreen";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(940, 660);
+        ClientSize = new Size(940, 680);
         BackColor = Theme.Bg;
         ShowInTaskbar = true;
         DoubleBuffered = true;
@@ -364,6 +367,26 @@ public class MainForm : Form
         maskHint.Size = new Size(394, 22);
         maskHint.Location = new Point(20, 182);
         maskPanel.Controls.Add(maskHint);
+
+        // 启动（位于左列下方，Top 由 LayoutCardB 随卡片高度调整）
+        cardStart = new Card();
+        cardStart.Title = "启动";
+        cardStart.Subtitle = "";
+        cardStart.Location = new Point(24, 427);
+        cardStart.Size = new Size(434, 130);
+        Controls.Add(cardStart);
+
+        AddLabel(cardStart, "开机自动运行（最小化到托盘）", 20, 58, Theme.F95, Theme.Text);
+        toggleAutoStart = new ToggleSwitch();
+        toggleAutoStart.Location = new Point(434 - 20 - 46, 55);
+        toggleAutoStart.CheckedChanged += delegate { cfg.AutoStart = toggleAutoStart.Checked; };
+        cardStart.Controls.Add(toggleAutoStart);
+
+        AddLabel(cardStart, "启动时最小化到托盘", 20, 94, Theme.F95, Theme.Text);
+        toggleStartMin = new ToggleSwitch();
+        toggleStartMin.Location = new Point(434 - 20 - 46, 91);
+        toggleStartMin.CheckedChanged += delegate { cfg.StartMinimized = toggleStartMin.Checked; };
+        cardStart.Controls.Add(toggleStartMin);
     }
 
     // ------------------------------------------------------------------
@@ -490,25 +513,6 @@ public class MainForm : Form
         cardD.Controls.Add(hotkeyBtn);
 
         AddLabel(cardD, "解锁键在远程模式期间会被拦截，不会输入到远控画面。", 20, 158, Theme.F9, Theme.SubText);
-
-        Card cardE = new Card();
-        cardE.Title = "启动";
-        cardE.Subtitle = "";
-        cardE.Location = new Point(x, 452);
-        cardE.Size = new Size(434, 130);
-        Controls.Add(cardE);
-
-        AddLabel(cardE, "开机自动运行（最小化到托盘）", 20, 58, Theme.F95, Theme.Text);
-        toggleAutoStart = new ToggleSwitch();
-        toggleAutoStart.Location = new Point(434 - 20 - 46, 55);
-        toggleAutoStart.CheckedChanged += delegate { cfg.AutoStart = toggleAutoStart.Checked; };
-        cardE.Controls.Add(toggleAutoStart);
-
-        AddLabel(cardE, "启动时最小化到托盘", 20, 94, Theme.F95, Theme.Text);
-        toggleStartMin = new ToggleSwitch();
-        toggleStartMin.Location = new Point(434 - 20 - 46, 91);
-        toggleStartMin.CheckedChanged += delegate { cfg.StartMinimized = toggleStartMin.Checked; };
-        cardE.Controls.Add(toggleStartMin);
     }
 
     // ------------------------------------------------------------------
@@ -556,6 +560,26 @@ public class MainForm : Form
             RefreshStatus();
         };
         Controls.Add(primaryBtn);
+
+        // 底部状态行：当前工作模式
+        modeSwatch = new Panel();
+        modeSwatch.Size = new Size(14, 14);
+        modeSwatch.Location = new Point(24, 647);
+        modeSwatch.Visible = false;
+        modeSwatch.Paint += delegate(object s, PaintEventArgs pe)
+        {
+            using (Pen pen = new Pen(Theme.Border))
+                pe.Graphics.DrawRectangle(pen, 0, 0, modeSwatch.Width - 1, modeSwatch.Height - 1);
+        };
+        Controls.Add(modeSwatch);
+
+        modeLabel = new Label();
+        modeLabel.Font = Theme.F9;
+        modeLabel.ForeColor = Theme.SubText;
+        modeLabel.BackColor = Theme.Bg;
+        modeLabel.AutoSize = true;
+        modeLabel.Location = new Point(46, 646);
+        Controls.Add(modeLabel);
     }
 
     protected override void OnShown(EventArgs e)
@@ -587,6 +611,7 @@ public class MainForm : Form
         Panel active = cfg.TopologyMode == 1 ? maskPanel : physPanel;
         int height = panelY + active.Height + (int)(6 * k);
         if (cardB.Height != height) cardB.Height = height;
+        cardStart.Top = cardB.Bottom + (int)(12 * k);
     }
 
     // ------------------------------------------------------------------
@@ -666,6 +691,32 @@ public class MainForm : Form
         else
             maskHint.Text = "纯色盖住本地屏幕；远端照常看到桌面，遮罩对屏幕捕获不可见。";
         preview.SetState(cfg.OverlayMode, ParseOverlayColor(cfg.OverlayColor), cfg.OverlayImage);
+        UpdateModeStatus();
+    }
+
+    void UpdateModeStatus()
+    {
+        if (cfg.TopologyMode == 0)
+        {
+            modeLabel.Text = "当前工作模式：断开物理屏（本地熄屏）· 远端虚拟屏 "
+                + cfg.ResWidth + " × " + cfg.ResHeight + " @ " + cfg.Refresh + "Hz";
+            modeSwatch.Visible = false;
+        }
+        else if (cfg.OverlayMode == 0)
+        {
+            modeLabel.Text = "当前工作模式：遮罩层 · 纯色覆盖 "
+                + Config.NormalizeColor(cfg.OverlayColor);
+            modeSwatch.BackColor = ParseOverlayColor(cfg.OverlayColor);
+            modeSwatch.Visible = true;
+            modeSwatch.Invalidate();
+        }
+        else
+        {
+            modeLabel.Text = string.IsNullOrEmpty(cfg.OverlayImage)
+                ? "当前工作模式：遮罩层 · 图片未选择（开启时回退纯色覆盖）"
+                : "当前工作模式：遮罩层 · 图片覆盖 · " + cfg.OverlayImage;
+            modeSwatch.Visible = false;
+        }
     }
 
     Color ParseOverlayColor(string s)
@@ -849,6 +900,7 @@ public class MainForm : Form
         cfg.ResWidth = re.W;
         cfg.ResHeight = re.H;
         RefreshRateList();
+        UpdateModeStatus();
     }
 
     void OnRateChanged(object sender, EventArgs e)
@@ -857,7 +909,11 @@ public class MainForm : Form
         string t = rateCombo.SelectedItem as string;
         if (t == null) return;
         int hz;
-        if (int.TryParse(t.Replace(" Hz", ""), out hz)) cfg.Refresh = hz;
+        if (int.TryParse(t.Replace(" Hz", ""), out hz))
+        {
+            cfg.Refresh = hz;
+            UpdateModeStatus();
+        }
     }
 
     void OnAddCustomResolution()
