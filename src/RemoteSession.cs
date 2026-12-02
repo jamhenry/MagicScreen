@@ -36,6 +36,7 @@ public class RemoteSession
     bool topologyApplied;
     int tickCounter;
     int reassertFailures;
+    int modeFixAttempts;
     object gate = new object();
 
     RemoteSession() { CurrentState = State.Idle; }
@@ -194,6 +195,7 @@ public class RemoteSession
 
             tickCounter = 0;
             reassertFailures = 0;
+            modeFixAttempts = 0;
             watchdog = new Timer(WatchdogTick, null, 500, 500);
 
             lock (gate)
@@ -427,6 +429,29 @@ public class RemoteSession
                     }
                 }
                 else reassertFailures = 0;
+
+                // 分辨率守望：部分远控软件的"自适应/跟随窗口"会改虚拟屏分辨率
+                int aw, ah, ahz;
+                if (DisplayTopo.GetCurrentMode(VirtualGdi, out aw, out ah, out ahz)
+                    && (aw != cfg.ResWidth || ah != cfg.ResHeight))
+                {
+                    if (modeFixAttempts < 10)
+                    {
+                        modeFixAttempts++;
+                        Log.Write("看门狗：虚拟屏分辨率被改为 " + aw + "x" + ah + "@" + ahz
+                            + "（目标 " + cfg.ResWidth + "x" + cfg.ResHeight
+                            + "），正在恢复（第 " + modeFixAttempts + " 次）");
+                        string md;
+                        if (!DisplayTopo.SetMode(VirtualGdi, cfg.ResWidth, cfg.ResHeight, cfg.Refresh, false, out md))
+                            Log.Write("看门狗：恢复分辨率失败：" + md);
+                    }
+                    else if (modeFixAttempts == 10)
+                    {
+                        modeFixAttempts++;
+                        Log.Write("看门狗：分辨率反复被修改，已停止自动恢复");
+                    }
+                }
+                else modeFixAttempts = 0;
             }
         }
         catch (Exception ex)
