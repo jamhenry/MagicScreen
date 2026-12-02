@@ -37,6 +37,10 @@ public class MainForm : Form
     DarkCombo rateCombo;
     DarkCombo pressCombo;
     Card cardA;
+    Card cardB;
+    Label schemeLabel;
+    int effectYMask = 214;
+    int effectYPhys = 124;
     FlatButton addResBtn;
     FlatButton schemePhysBtn;
     FlatButton schemeMaskBtn;
@@ -215,15 +219,21 @@ public class MainForm : Form
         addResBtn.Click += delegate { OnAddCustomResolution(); };
         cardA.Controls.Add(addResBtn);
 
-        Card cardB = new Card();
+        cardB = new Card();
         cardB.Title = "本地屏幕";
         cardB.Subtitle = "物理显示器的处理方式，远端画面不受影响";
-        cardB.ContentTop = 50;
         cardB.Location = new Point(24, 320);
         cardB.Size = new Size(434, 252);
         Controls.Add(cardB);
 
-        AddLabel(cardB, "防护方案", 20, 58, Theme.F9, Theme.SubText);
+        schemeLabel = new Label();
+        schemeLabel.Text = "防护方案";
+        schemeLabel.Font = Theme.F9;
+        schemeLabel.ForeColor = Theme.SubText;
+        schemeLabel.BackColor = Theme.Card;
+        schemeLabel.AutoSize = true;
+        schemeLabel.Location = new Point(20, 58);
+        cardB.Controls.Add(schemeLabel);
         schemePhysBtn = new FlatButton();
         schemePhysBtn.Text = "断开物理屏";
         schemePhysBtn.Size = new Size(140, 36);
@@ -541,6 +551,39 @@ public class MainForm : Form
         Controls.Add(primaryBtn);
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        ApplyCardBLayout();
+    }
+
+    // 卡片子标题由 Card 自己绘制（y=38*k 处），内容行必须按实测文字高度从子标题下方
+    // 排起，任何 DPI/字体渲染差异下都不会与子标题重叠。
+    void ApplyCardBLayout()
+    {
+        float k = DeviceDpi / 96f;
+        int subBottom = (int)(38 * k) + TextRenderer.MeasureText(cardB.Subtitle, Theme.F9).Height;
+        int rowY = subBottom + (int)(10 * k);
+
+        schemePhysBtn.Top = rowY;
+        schemeMaskBtn.Top = rowY;
+        schemeLabel.Location = new Point(schemeLabel.Left,
+            rowY + (schemePhysBtn.Height - schemeLabel.PreferredHeight) / 2);
+
+        int hintY = rowY + schemePhysBtn.Height + (int)(8 * k);
+        schemeHint.Location = new Point(schemeHint.Left, hintY);
+
+        int maskY = hintY + schemeHint.Height + (int)(2 * k);
+        maskPanel.Location = new Point(maskPanel.Left, maskY);
+
+        effectYPhys = hintY + schemeHint.Height + (int)(6 * k);
+        effectYMask = maskY + maskPanel.Height + (int)(6 * k);
+        UpdateEffectState();
+
+        int height = effectYMask + effectHint.Height + (int)(6 * k);
+        if (cardB.Height != height) cardB.Height = height;
+    }
+
     // ------------------------------------------------------------------
     //  配置 <-> 界面
     // ------------------------------------------------------------------
@@ -621,7 +664,7 @@ public class MainForm : Form
         colorHex.Text = Config.NormalizeColor(cfg.OverlayColor);
         overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
         bool mask = cfg.TopologyMode == 1;
-        effectHint.Location = new Point(20, mask ? 214 : 124);
+        effectHint.Location = new Point(20, mask ? effectYMask : effectYPhys);
         if (!mask)
             effectHint.Text = "物理显示器完全断开（无信号待机），远端只看到虚拟屏。";
         else if (cfg.OverlayMode == 0)

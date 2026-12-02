@@ -382,7 +382,6 @@ public class Card : Panel
 {
     public string Title = "";
     public string Subtitle = "";
-    public int ContentTop = 62;
 
     public Card()
     {
