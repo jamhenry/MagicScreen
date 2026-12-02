@@ -198,7 +198,7 @@ public class MainForm : Form
         cardB.Title = "本地屏幕";
         cardB.Subtitle = "物理显示器的处理方式，远端画面不受影响";
         cardB.Location = new Point(24, 64);
-        cardB.Size = new Size(434, 348);
+        cardB.Size = new Size(434, 376);
         Controls.Add(cardB);
 
         schemeLabel = new Label();
@@ -369,11 +369,11 @@ public class MainForm : Form
         maskHint.Location = new Point(20, 182);
         maskPanel.Controls.Add(maskHint);
 
-        // 启动（位于左列下方，Top 由 LayoutCardB 随卡片高度调整）
+        // 启动（固定位于左列下方，与右列 GitHub 卡片同高对齐）
         cardStart = new Card();
         cardStart.Title = "启动";
         cardStart.Subtitle = "";
-        cardStart.Location = new Point(24, 427);
+        cardStart.Location = new Point(24, 452);
         cardStart.Size = new Size(434, 130);
         Controls.Add(cardStart);
 
@@ -514,6 +514,60 @@ public class MainForm : Form
         cardD.Controls.Add(hotkeyBtn);
 
         AddLabel(cardD, "解锁键在远程模式期间会被拦截，不会输入到远控画面。", 20, 158, Theme.F9, Theme.SubText);
+
+        // GitHub 主页（与左列“启动”卡片同尺寸对齐）
+        Card cardGit = new Card();
+        cardGit.Title = "GitHub 主页";
+        cardGit.Subtitle = "";
+        cardGit.Location = new Point(x, 452);
+        cardGit.Size = new Size(434, 130);
+        cardGit.Cursor = Cursors.Hand;
+        cardGit.Click += delegate { OpenGithub(); };
+        Controls.Add(cardGit);
+
+        AvatarBadge avatar = new AvatarBadge();
+        avatar.Size = new Size(64, 64);
+        avatar.Location = new Point(24, 38);
+        avatar.Click += delegate { OpenGithub(); };
+        cardGit.Controls.Add(avatar);
+
+        Label ghName = new Label();
+        ghName.Text = "jamhenry";
+        ghName.Font = Theme.F105;
+        ghName.ForeColor = Theme.Text;
+        ghName.BackColor = Theme.Card;
+        ghName.AutoSize = true;
+        ghName.Cursor = Cursors.Hand;
+        ghName.Location = new Point(104, 44);
+        ghName.Click += delegate { OpenGithub(); };
+        cardGit.Controls.Add(ghName);
+
+        Label ghLink = new Label();
+        ghLink.Text = "github.com/jamhenry";
+        ghLink.Font = Theme.F9;
+        ghLink.ForeColor = Theme.Accent;
+        ghLink.BackColor = Theme.Card;
+        ghLink.AutoSize = true;
+        ghLink.Cursor = Cursors.Hand;
+        ghLink.Location = new Point(106, 72);
+        ghLink.Click += delegate { OpenGithub(); };
+        cardGit.Controls.Add(ghLink);
+
+        Label ghArrow = new Label();
+        ghArrow.Text = "↗";
+        ghArrow.Font = Theme.F12;
+        ghArrow.ForeColor = Theme.SubText;
+        ghArrow.BackColor = Theme.Card;
+        ghArrow.AutoSize = true;
+        ghArrow.Cursor = Cursors.Hand;
+        ghArrow.Location = new Point(398, 44);
+        ghArrow.Click += delegate { OpenGithub(); };
+        cardGit.Controls.Add(ghArrow);
+    }
+
+    void OpenGithub()
+    {
+        try { System.Diagnostics.Process.Start("https://github.com/jamhenry"); } catch { }
     }
 
     // ------------------------------------------------------------------
@@ -608,11 +662,6 @@ public class MainForm : Form
         int panelY = hintY + schemeHint.Height + (int)(6 * k);
         physPanel.Top = panelY;
         maskPanel.Top = panelY;
-
-        Panel active = cfg.TopologyMode == 1 ? maskPanel : physPanel;
-        int height = panelY + active.Height + (int)(6 * k);
-        if (cardB.Height != height) cardB.Height = height;
-        cardStart.Top = cardB.Bottom + (int)(12 * k);
     }
 
     // ------------------------------------------------------------------

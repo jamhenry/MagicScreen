@@ -510,6 +510,72 @@ public class MaskPreview : Control
 }
 
 // ---------------------------------------------------------------------------
+//  圆形头像（读取嵌入资源 avatar.png，缺失时显示占位）
+// ---------------------------------------------------------------------------
+public class AvatarBadge : Control
+{
+    static Image avatar;
+    static bool avatarTried;
+
+    public AvatarBadge()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.Card;
+        Cursor = Cursors.Hand;
+    }
+
+    static Image Avatar
+    {
+        get
+        {
+            if (!avatarTried)
+            {
+                avatarTried = true;
+                try
+                {
+                    using (Stream s = typeof(AvatarBadge).Assembly
+                        .GetManifestResourceStream("avatar.png"))
+                        if (s != null) avatar = new Bitmap(s);
+                }
+                catch { }
+            }
+            return avatar;
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (GraphicsPath p = new GraphicsPath())
+        {
+            p.AddEllipse(rect);
+            using (SolidBrush b = new SolidBrush(Theme.CardAlt)) g.FillPath(b, p);
+            Image img = Avatar;
+            if (img != null)
+            {
+                GraphicsState st = g.Save();
+                g.SetClip(p);
+                float scale = Math.Max((float)Width / img.Width, (float)Height / img.Height);
+                int w = (int)(img.Width * scale), h = (int)(img.Height * scale);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(img, new Rectangle((Width - w) / 2, (Height - h) / 2, w, h));
+                g.Restore(st);
+            }
+            else
+            {
+                TextRenderer.DrawText(g, "GH", Theme.F105, rect, Theme.SubText,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            using (Pen pen = new Pen(Theme.Border, 2)) g.DrawEllipse(pen, rect);
+        }
+        base.OnPaint(e);
+    }
+}
+
+// ---------------------------------------------------------------------------
 //  自定义分辨率对话框
 // ---------------------------------------------------------------------------
 public class CustomResDialog : Form

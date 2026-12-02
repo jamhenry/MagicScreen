@@ -20,7 +20,7 @@ if not exist "%CSC%" (
 )
 
 echo [1/1] Building MagicScreen.exe ...
-"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /win32manifest:"%SRC%\app.manifest" /win32icon:"%SRC%\app.ico" /out:"%~dp0MagicScreen.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "%SRC%\*.cs"
+"%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /win32manifest:"%SRC%\app.manifest" /win32icon:"%SRC%\app.ico" /out:"%~dp0MagicScreen.exe" /resource:"%SRC%\avatar.png" /r:System.Windows.Forms.dll /r:System.Drawing.dll "%SRC%\*.cs"
 if errorlevel 1 goto :fail
 
 echo.
