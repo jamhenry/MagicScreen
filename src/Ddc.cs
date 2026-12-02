@@ -19,8 +19,6 @@ public static class Ddc
 {
     const byte VCP_POWER = 0xD6;
     public const uint POWER_ON = 1;
-    public const uint POWER_SOFT_OFF = 4;
-    public const uint POWER_HARD_OFF = 5;
 
     const uint WM_SYSCOMMAND = 0x0112;
     const int SC_MONITORPOWER = 0xF170;
@@ -212,27 +210,6 @@ public static class Ddc
         try
         {
             return SetVCPFeature(pm.Handle, VCP_POWER, value);
-        }
-        catch { return false; }
-    }
-
-    public static int PowerOffAll(List<PhysicalMonitor> monitors, int value)
-    {
-        int ok = 0;
-        uint v = unchecked((uint)value);
-        foreach (PhysicalMonitor pm in monitors)
-            if (SetPower(pm, v)) ok++;
-        return ok;
-    }
-
-    public static bool TryReadPower(PhysicalMonitor pm, out uint current)
-    {
-        current = 0;
-        if (pm == null || pm.Handle == IntPtr.Zero) return false;
-        try
-        {
-            uint max;
-            return GetVCPFeatureAndVCPFeatureReply(pm.Handle, VCP_POWER, IntPtr.Zero, out current, out max);
         }
         catch { return false; }
     }

@@ -15,7 +15,6 @@ public class ResMode
     public int W, H, Hz;
     public ResMode(int w, int h, int hz) { W = w; H = h; Hz = hz; }
     public override string ToString() { return W + " × " + H + " @ " + Hz + " Hz"; }
-    public bool Same(int w, int h, int hz) { return W == w && H == h && Hz == hz; }
 }
 
 // 虚拟屏驱动内置支持的所有分辨率和刷新率（Parsec VDD 默认 EDID）

@@ -48,7 +48,6 @@ def _enable_detectable_autorepeat(dpy):
 
 class KeyGrabber:
     def __init__(self):
-        self.available = _HAVE_XLIB
         self.active = False
         self.unlock_name = "Z"
         self.required = 5

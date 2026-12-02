@@ -27,8 +27,6 @@ public static class ParsecVdd
     // 显示适配器类 GUID：{4d36e968-e325-11ce-bfc1-08002be10318}
     public static readonly Guid ClassGuid   = new Guid("4d36e968-e325-11ce-bfc1-08002be10318");
     public const string HardwareId = "Root\\Parsec\\VDA";
-    public const string MonitorFriendlyName = "ParsecVDA";   // 远控端看到的显示器名称
-    public const int MaxDisplays = 8;
 
     public const string DownloadUrl = "https://builds.parsec.app/vdd/parsec-vdd-0.41.0.0.exe";
     public const string HomePage    = "https://github.com/nomi-san/parsec-vdd";

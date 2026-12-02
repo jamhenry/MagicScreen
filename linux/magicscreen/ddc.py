@@ -1,4 +1,4 @@
-"""ddcutil 封装：枚举显示器、DDC 电源开关（VCP 0xD6）。"""
+"""ddcutil 封装：枚举显示器、DDC 电源唤醒（VCP 0xD6）。"""
 
 import os
 import re
@@ -87,19 +87,3 @@ def set_power(display, value, timeout=25):
     if "permission" in low or "i2c" in low and "denied" in low:
         return False, "权限不足（把用户加入 i2c 组后重新登录）"
     return False, out.splitlines()[-1] if out else "未知错误"
-
-
-def power_off(displays, value=4):
-    results = []
-    for d in displays:
-        ok, msg = set_power(d, value)
-        results.append((d, ok, msg))
-    return results
-
-
-def power_on(displays):
-    results = []
-    for d in displays:
-        ok, msg = set_power(d, 1)
-        results.append((d, ok, msg))
-    return results

@@ -69,7 +69,6 @@ public static class Theme
     public static readonly Font F12  = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
     public static readonly Font F14  = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
     public static readonly Font F16  = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
-    public static readonly Font F9B  = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
 
     // 窗口整体等比缩放系数（1 = 基础 940×680 画布）。字体按系数生成缓存副本。
     public static float UiScale = 1f;

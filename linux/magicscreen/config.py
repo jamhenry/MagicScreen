@@ -250,6 +250,3 @@ class Config:
         tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
         os.replace(str(tmp), str(path))
         return path
-
-    def virtual_size(self):
-        return self.virtual_width, self.virtual_height, self.virtual_refresh

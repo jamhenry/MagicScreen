@@ -230,16 +230,11 @@ public static class DisplayTopo
     const uint SDC_SAVE_TO_DATABASE = 0x200;
     const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x20;
     const uint SDC_APPLY = 0x80;
-    const uint SDC_ALLOW_CHANGES = 0x400;
-    const uint SDC_ALLOW_PATH_ORDER_CHANGES = 0x2000;
-    const uint SDC_VIRTUAL_MODE_AWARE = 0x8000;
     const uint SDC_TOPOLOGY_EXTEND = 0x4;
 
     const uint DM_POSITION = 0x20;
-    const uint DM_BITSPERPEL = 0x40000;
     const uint DM_PELSWIDTH = 0x80000;
     const uint DM_PELSHEIGHT = 0x100000;
-    const uint DM_DISPLAYFLAGS = 0x200000;
     const uint DM_DISPLAYFREQUENCY = 0x400000;
     const uint CDS_UPDATEREGISTRY = 0x1;
     const uint CDS_SET_PRIMARY = 0x10;
