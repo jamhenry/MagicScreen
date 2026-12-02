@@ -152,6 +152,8 @@ class Config:
         self.hotkey = DEFAULT_HOTKEY
         self.start_minimized = False
         self.autostart = False
+        # 界面主题：0=白天 1=夜间 2=跟随系统
+        self.theme_mode = 1
 
     # ---- IO ----
     def load(self, path=None):
@@ -194,10 +196,13 @@ class Config:
             v.get("startminimized"), self.start_minimized
         )
         self.autostart = _as_bool(v.get("autostart"), self.autostart)
+        self.theme_mode = _as_int(v.get("thememode"), self.theme_mode)
 
     def clamp(self):
         if self.topology_mode not in (0, 1):
             self.topology_mode = 1
+        if self.theme_mode not in (0, 1, 2):
+            self.theme_mode = 1
         self.overlay_mode = 1 if self.overlay_mode == 1 else 0
         self.overlay_color = normalize_color(self.overlay_color)
         self.overlay_image = normalize_image_name(self.overlay_image)
@@ -238,6 +243,8 @@ class Config:
             "Hotkey=%s" % self.hotkey,
             "StartMinimized=%d" % (1 if self.start_minimized else 0),
             "AutoStart=%d" % (1 if self.autostart else 0),
+            "# 界面主题：0=白天 1=夜间 2=跟随系统",
+            "ThemeMode=%d" % self.theme_mode,
         ]
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -70,6 +70,7 @@ class Session:
         self._watchdog = None
         self._stop_evt = threading.Event()
         self._virt_fail = 0
+        self._mode_fix = 0           # 分辨率被外部改动后的自动恢复次数（上限 10）
 
     # ---- 对外 ----
     def start(self, cfg):
@@ -145,6 +146,7 @@ class Session:
             self.virtual_applied = True
             self.virtual_name = virt.name
             self._virt_fail = 0
+            self._mode_fix = 0
             notes.append("虚拟屏 %s（%s）" % (virt.name, mode))
 
             if cfg.topology_mode == 0:
@@ -352,6 +354,29 @@ class Session:
                 self.virtual_applied = True
                 self._virt_fail = 0
                 if cfg.topology_mode == 0:
+                    self.physical_count = self._disconnect_physical(
+                        outs, self.virtual_name
+                    )
+                else:
+                    self.physical_count = self._place_physical(
+                        outs, self.virtual_name, cfg.virtual_width
+                    )
+            return
+
+        # 虚拟屏分辨率被远控软件等外部改动时，自动恢复配置的模式
+        if (v.width, v.height) != (cfg.virtual_width, cfg.virtual_height):
+            if self._mode_fix < 10:
+                self._mode_fix += 1
+                log("看门狗：虚拟屏分辨率被改动（%dx%d → 目标 %dx%d），自动恢复（%d/10）"
+                    % (v.width, v.height, cfg.virtual_width, cfg.virtual_height,
+                       self._mode_fix))
+                mode, err = virtual.enable(
+                    outs, self.virtual_name,
+                    cfg.virtual_width, cfg.virtual_height, cfg.virtual_refresh,
+                )
+                if err:
+                    log("恢复虚拟屏分辨率失败：%s" % err)
+                elif cfg.topology_mode == 0:
                     self.physical_count = self._disconnect_physical(
                         outs, self.virtual_name
                     )

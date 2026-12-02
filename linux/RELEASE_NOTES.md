@@ -1,6 +1,23 @@
-# MagicScreen 魔屏 — Linux 实验版 0.3.0
+# MagicScreen 魔屏 — Linux 实验版 0.4.0
 
 远程控制时隐藏本地屏幕的隐私工具，**仅支持 X11 会话**。
+
+## 0.4.0 变更（与 Windows 1.4.0 界面改动对齐）
+
+- **界面主题切换**：设置窗右上角新增 白天 / 夜间 / 跟随系统 三档切换；
+  跟随系统读取 GNOME `color-scheme`（回退按主题名判断），系统切换时实时跟随；
+  选择写入配置 `ThemeMode`（0=白天 1=夜间 2=跟随系统，默认夜间）
+- **合并“本地屏幕”卡片**：虚拟输出检测、防护方案、虚拟分辨率（断开方案内嵌）、
+  遮罩内容与预览集中在一张卡片，层级与 Windows 版一致
+- **遮罩预览**：遮罩方案下新增内嵌预览框（纯色填充 / 图片等比缩放预览），
+  保留“预览 5 秒”全屏试看
+- **底部工作模式状态行**：显示当前方案与关键参数——断开方案显示远端虚拟屏
+  分辨率@刷新率，遮罩方案显示纯色（附色块）或图片名
+- **作者卡片**：底部新增作者 jamhenry 卡片（头像 + 项目主页链接），
+  点击打开 https://github.com/jamhenry/MagicScreen
+- **分辨率防篡改看门狗**：防护期间虚拟屏分辨率被远控软件等外部改动时，
+  自动恢复为配置值（最多 10 次，写入日志）；遮罩方案会同时重新摆放物理屏
+- 配置兼容 Windows 键名：新增 `ThemeMode`
 
 ## 0.3.0 变更（与 Windows 1.3.0 对齐）
 
@@ -40,11 +57,11 @@ sudo apt install gir1.2-ayatanaappindicator3-0.1   # 可选：托盘
 deb 安装：
 
 ```bash
-sudo dpkg -i magicscreen_0.3.0_all.deb
+sudo dpkg -i magicscreen_0.4.0_all.deb
 sudo apt -f install
 ```
 
-tar.gz：解压到 `/` 即安装（`sudo tar -xzf magicscreen-0.3.0-linux-all.tar.gz -C /`），
+tar.gz：解压到 `/` 即安装（`sudo tar -xzf magicscreen-0.4.0-linux-all.tar.gz -C /`），
 或使用仓库内 `linux/setup/install.sh` 脚本。
 
 ## 已知限制

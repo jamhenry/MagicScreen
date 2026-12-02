@@ -2,7 +2,7 @@
 
 远程控制时的本地防窥工具，仅支持 **X11** 会话。
 
-> 状态：0.3.0。当前仓库中没有 Linux 实机环境，构建与静态检查由
+> 状态：0.4.0。当前仓库中没有 Linux 实机环境，构建与静态检查由
 > GitHub Actions 完成（编译、单元测试、deb/tar.gz 打包）；
 > 显示与按键的实际行为请在你的机器上用 `magicscreen --selftest` 与“测试 15 秒”验证。
 
@@ -22,6 +22,9 @@
   - *自定义图片覆盖*：物理屏显示自定义图片（等比铺满、透明区域垫底色）
 - **解锁**：连按解锁键 N 次（默认 `Z` × 5，间隔上限 2 秒），或按备用热键
   （默认 `Ctrl+Alt+Shift+F12`）立即解除。防护期间解锁键被全局拦截，不输入到远控画面。
+- **界面主题**：白天 / 夜间 / 跟随系统三档切换（GNOME `color-scheme`），
+  选择存于配置 `ThemeMode`；设置窗含遮罩内嵌预览、底部工作模式状态行与作者卡片。
+- 防护期间看门狗会盯住虚拟屏分辨率，被远控软件改动时自动恢复为配置值。
 - 托盘 + GTK 设置窗，开机自启，崩溃恢复（布局快照 `topology.snapshot`）。
 - 配置文件与 Windows 版 `MagicScreen.ini` 键名兼容
   （位于 `~/.config/magicscreen/magicscreen.ini`）。
@@ -38,7 +41,7 @@ sudo apt install gir1.2-ayatanaappindicator3-0.1   # 可选：托盘（否则回
 安装 deb：
 
 ```bash
-sudo dpkg -i magicscreen_0.3.0_all.deb
+sudo dpkg -i magicscreen_0.4.0_all.deb
 sudo apt -f install          # 补齐依赖（如有缺失）
 ```
 

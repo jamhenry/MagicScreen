@@ -2,12 +2,13 @@
 
 import os
 import shutil
+import subprocess
 import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, Gdk, GLib, Pango
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
 
 from . import autostart
 from . import session as session_mod
@@ -33,36 +34,106 @@ GAP_CHOICES = [(1000, "1 秒"), (2000, "2 秒（默认）"), (3000, "3 秒"), (5
 
 _ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
-_CSS = b"""
-window, .ms-root { background-color: #0f1117; }
-.ms-title { color: #f3f4f6; font-weight: 700; font-size: 17pt; }
-.ms-sub { color: #7c8698; font-size: 9pt; }
-.ms-card { background-color: #161b26; border-radius: 12px; }
-.ms-card-title { color: #e5e7eb; font-weight: 600; font-size: 11pt; }
-.ms-desc { color: #8b93a1; font-size: 9pt; }
-.ms-status { color: #9aa4b2; font-size: 9.5pt; }
-.ms-accent { color: #34d399; }
-.ms-bad { color: #f87171; }
-.ms-pill { background-color: #1a2030; color: #9aa4b2; border-radius: 10px;
+PROJECT_URL = "https://github.com/jamhenry/MagicScreen"
+
+# 调色板：白天 / 夜间（与 Windows 版观感对齐）
+_PALETTES = {
+    True: {
+        "bg": "#0f1117", "card": "#161b26", "title": "#f3f4f6", "text": "#e5e7eb",
+        "sub": "#8b93a1", "status": "#9aa4b2", "accent": "#34d399", "bad": "#f87171",
+        "pill_bg": "#1a2030", "pill_text": "#9aa4b2",
+        "ghost_bg": "#232a38", "ghost_hover": "#2c3547", "disabled": "#566071",
+        "combo_bg": "#1d2534", "switch_bg": "#232a38",
+        "seg_on_bg": "#143529", "seg_on_text": "#34d399",
+    },
+    False: {
+        "bg": "#f2f4f7", "card": "#ffffff", "title": "#111827", "text": "#1f2937",
+        "sub": "#5a6371", "status": "#5a6371", "accent": "#059669", "bad": "#dc2626",
+        "pill_bg": "#eef1f6", "pill_text": "#5a6371",
+        "ghost_bg": "#f0f2f6", "ghost_hover": "#e4e8ef", "disabled": "#9ca3af",
+        "combo_bg": "#f0f2f6", "switch_bg": "#cbd0d8",
+        "seg_on_bg": "#e3f8ef", "seg_on_text": "#059669",
+    },
+}
+
+_CSS_TEMPLATE = """
+window, .ms-root { background-color: %(bg)s; }
+scrolledwindow, viewport { background-color: transparent; }
+label { color: %(text)s; }
+.ms-title { color: %(title)s; font-weight: 700; font-size: 17pt; }
+.ms-sub { color: %(sub)s; font-size: 9pt; }
+.ms-card { background-color: %(card)s; border-radius: 12px; }
+.ms-card-title { color: %(text)s; font-weight: 600; font-size: 11pt; }
+.ms-author-name { color: %(text)s; font-weight: 600; font-size: 11pt; }
+.ms-author-arrow { color: %(sub)s; font-size: 12pt; }
+.ms-desc { color: %(sub)s; font-size: 9pt; }
+.ms-status { color: %(status)s; font-size: 9.5pt; }
+.ms-accent { color: %(accent)s; }
+.ms-bad { color: %(bad)s; }
+.ms-pill { background-color: %(pill_bg)s; color: %(pill_text)s; border-radius: 10px;
            padding: 4px 12px; font-size: 9pt; }
-.ms-keycap { color: #34d399; font-size: 16pt; font-weight: 700; }
+.ms-keycap { color: %(accent)s; font-size: 16pt; font-weight: 700; }
 button.ms-primary { background-image: none; background-color: #10b981;
     color: #04150e; font-weight: 600; border: none; border-radius: 8px;
     padding: 8px 20px; }
 button.ms-primary:hover { background-color: #34d399; }
-button.ms-primary:disabled { background-color: #2b3a35; color: #6b7280; }
-button.ms-ghost { background-image: none; background-color: #232a38;
-    color: #e5e7eb; border: none; border-radius: 8px; padding: 7px 14px; }
-button.ms-ghost:hover { background-color: #2c3547; }
-button.ms-ghost:disabled { color: #566071; }
-combobox button { background-image: none; background-color: #1d2534;
-    color: #e5e7eb; border: none; border-radius: 6px; }
-switch { background-color: #232a38; }
+button.ms-primary:disabled { background-color: %(ghost_bg)s; color: %(disabled)s; }
+button.ms-ghost { background-image: none; background-color: %(ghost_bg)s;
+    color: %(text)s; border: none; border-radius: 8px; padding: 7px 14px; }
+button.ms-ghost:hover { background-color: %(ghost_hover)s; }
+button.ms-ghost:disabled { color: %(disabled)s; }
+button.ms-seg { background-image: none; background-color: %(ghost_bg)s;
+    color: %(sub)s; border: none; border-radius: 6px; padding: 4px 10px;
+    font-size: 9pt; }
+button.ms-seg:hover { background-color: %(ghost_hover)s; }
+button.ms-seg-on { background-image: none; background-color: %(seg_on_bg)s;
+    color: %(seg_on_text)s; border: 1px solid #10b981; padding: 3px 9px; }
+combobox button { background-image: none; background-color: %(combo_bg)s;
+    color: %(text)s; border: none; border-radius: 6px; }
+combobox menuitem { color: %(text)s; }
+switch { background-color: %(switch_bg)s; }
 switch:checked { background-color: #10b981; }
+radiobutton { color: %(text)s; }
 .ms-overlay { background-color: #10131a; border: 1px solid #2a3244;
     border-radius: 14px; }
 .ms-overlay-label { color: #e5e7eb; font-size: 13pt; font-weight: 600; }
 """
+
+
+def _theme_css(dark):
+    return (_CSS_TEMPLATE % _PALETTES[bool(dark)]).encode("utf-8")
+
+
+def system_prefers_dark():
+    """读取系统配色偏好：优先 GNOME color-scheme，其次主题名猜暗色。"""
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            capture_output=True, text=True, timeout=3,
+        )
+        v = (out.stdout or "").strip().strip("'")
+        if v == "prefer-dark":
+            return True
+        if v in ("prefer-light", "default"):
+            return False
+    except Exception:
+        pass
+    try:
+        settings = Gtk.Settings.get_default()
+        name = (settings.get_property("gtk-theme-name") or "") if settings else ""
+        if name:
+            return "dark" in name.lower()
+    except Exception:
+        pass
+    return True
+
+
+def resolve_dark(mode):
+    if mode == 0:
+        return False
+    if mode == 1:
+        return True
+    return system_prefers_dark()
 
 
 def _asset(name):
@@ -83,28 +154,32 @@ class MainWindow(Gtk.Window):
         self.set_position(Gtk.WindowPosition.CENTER)
         self._toast_id = None
         self._gap_values = [c[0] for c in GAP_CHOICES]
+        self._css_provider = None
+        self._dark = resolve_dark(self.cfg.theme_mode)
         self._apply_theme()
         self._build()
         self._sync_from_config()
         self._refresh_env_labels_async()
         self.connect("delete-event", self._on_delete)
+        self._wire_system_theme()
         self.refresh_status()
 
     def _apply_theme(self):
         try:
             settings = Gtk.Settings.get_default()
             if settings:
-                settings.set_property("gtk-application-prefer-dark-theme", True)
+                settings.set_property("gtk-application-prefer-dark-theme", self._dark)
         except Exception:
             pass
         try:
-            provider = Gtk.CssProvider()
-            provider.load_from_data(_CSS)
-            Gtk.StyleContext.add_provider_for_screen(
-                Gdk.Screen.get_default(),
-                provider,
-                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-            )
+            if self._css_provider is None:
+                self._css_provider = Gtk.CssProvider()
+                Gtk.StyleContext.add_provider_for_screen(
+                    Gdk.Screen.get_default(),
+                    self._css_provider,
+                    Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+                )
+            self._css_provider.load_from_data(_theme_css(self._dark))
         except Exception as e:
             log("加载样式失败：%s" % e)
         try:
@@ -112,6 +187,53 @@ class MainWindow(Gtk.Window):
                 self.set_icon_from_file(_asset("magicscreen-256.png"))
         except Exception:
             pass
+
+    # ---- 界面主题：白天 / 夜间 / 跟随系统 ----
+    def _wire_system_theme(self):
+        try:
+            settings = Gtk.Settings.get_default()
+            if settings is not None:
+                settings.connect("notify::gtk-theme-name", self._on_system_theme_notify)
+        except Exception:
+            pass
+        # 兜底：部分桌面切换 color-scheme 不触发 gtk-theme-name，定时复查
+        GLib.timeout_add_seconds(15, self._follow_system_tick)
+
+    def _on_system_theme_notify(self, *_):
+        if self.cfg.theme_mode == 2:
+            self._apply_palette()
+
+    def _follow_system_tick(self):
+        if self.cfg.theme_mode == 2:
+            self._apply_palette()
+        return True
+
+    def _set_theme_mode(self, mode):
+        self.cfg.theme_mode = mode
+        self._apply_palette(force=True)
+
+    def _apply_palette(self, force=False):
+        dark = resolve_dark(self.cfg.theme_mode)
+        self._update_theme_buttons()
+        if not force and dark == self._dark:
+            return
+        self._dark = dark
+        self._apply_theme()
+        for name in ("color_swatch", "mode_swatch", "overlay_preview"):
+            w = getattr(self, name, None)
+            if w is not None:
+                w.queue_draw()
+
+    def _update_theme_buttons(self):
+        btns = getattr(self, "theme_btns", None)
+        if not btns:
+            return
+        for m, b in enumerate(btns):
+            ctx = b.get_style_context()
+            if m == self.cfg.theme_mode:
+                ctx.add_class("ms-seg-on")
+            else:
+                ctx.remove_class("ms-seg-on")
 
     # ---- 界面构建 ----
     def _label(self, text, cls=None, wrap=True):
@@ -161,12 +283,23 @@ class MainWindow(Gtk.Window):
         self.status_pill.get_style_context().add_class("ms-pill")
         self.status_pill.set_valign(Gtk.Align.CENTER)
         header.pack_end(self.status_pill, False, False, 0)
+
+        seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        seg.set_valign(Gtk.Align.CENTER)
+        self.theme_btns = []
+        for mode, text in ((0, "白天"), (1, "夜间"), (2, "跟随系统")):
+            b = Gtk.Button(label=text)
+            b.get_style_context().add_class("ms-seg")
+            b.connect("clicked", lambda _btn, m=mode: self._set_theme_mode(m))
+            seg.pack_start(b, False, False, 0)
+            self.theme_btns.append(b)
+        header.pack_end(seg, False, False, 10)
         content.pack_start(header, False, False, 0)
 
-        content.pack_start(self._build_layout_card(), False, False, 0)
-        content.pack_start(self._build_display_card(), False, False, 0)
+        content.pack_start(self._build_local_card(), False, False, 0)
         content.pack_start(self._build_unlock_card(), False, False, 0)
         content.pack_start(self._build_startup_card(), False, False, 0)
+        content.pack_start(self._build_author_card(), False, False, 0)
 
         outer.pack_start(
             Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0
@@ -193,16 +326,24 @@ class MainWindow(Gtk.Window):
         self.test_btn.connect("clicked", self._on_test)
         row.pack_end(self.test_btn, False, False, 0)
         bottom.pack_start(row, False, False, 0)
+        mode_row = self._hbox(8)
+        self.mode_swatch = Gtk.DrawingArea()
+        self.mode_swatch.set_size_request(14, 14)
+        self.mode_swatch.set_valign(Gtk.Align.CENTER)
+        self.mode_swatch.set_no_show_all(True)
+        self.mode_swatch.connect("draw", self._draw_color_swatch)
+        mode_row.pack_start(self.mode_swatch, False, False, 0)
+        self.mode_label = self._label("", "ms-status")
+        self.mode_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.mode_label.set_xalign(0.0)
+        mode_row.pack_start(self.mode_label, True, True, 0)
+        bottom.pack_start(mode_row, False, False, 0)
         outer.pack_start(bottom, False, False, 0)
 
-    def _build_layout_card(self):
-        eb, box = self._card("虚拟屏")
+    def _build_local_card(self):
+        eb, box = self._card("本地屏幕")
         box.pack_start(
-            self._label(
-                "开启防护后远程软件连接的是这块虚拟屏；物理屏按下方方案断开或遮盖，"
-                "远程看不到本地画面。",
-                "ms-desc",
-            ),
+            self._label("物理显示器的处理方式，远程画面不受影响。", "ms-desc"),
             False, False, 0,
         )
         env_row = self._hbox()
@@ -214,35 +355,39 @@ class MainWindow(Gtk.Window):
         env_row.pack_end(redetect, False, False, 0)
         box.pack_start(env_row, False, False, 0)
 
-        res_row = self._hbox()
-        res_row.pack_start(self._label("虚拟分辨率", "ms-desc", wrap=False), False, False, 0)
-        self.res_combo = Gtk.ComboBoxText()
-        for w, h in PRESETS:
-            self.res_combo.append_text("%dx%d" % (w, h))
-        res_row.pack_start(self.res_combo, False, False, 0)
-        self.refresh_combo = Gtk.ComboBoxText()
-        for hz in REFRESH_CHOICES:
-            self.refresh_combo.append_text(str(hz))
-        res_row.pack_start(self.refresh_combo, False, False, 4)
-        res_row.pack_start(self._label("Hz", "ms-desc", wrap=False), False, False, 0)
-        box.pack_start(res_row, False, False, 0)
-        return eb
-
-    def _build_display_card(self):
-        eb, box = self._card("本地屏幕")
-        box.pack_start(
-            self._label("物理显示器的处理方式，远程画面不受影响。", "ms-desc"),
-            False, False, 0,
-        )
-        row = self._hbox()
+        scheme_row = self._hbox()
+        scheme_row.pack_start(self._label("防护方案", "ms-desc", wrap=False), False, False, 0)
         self.phys_radio = Gtk.RadioButton.new_with_label(None, "断开物理屏")
         self.mask_radio = Gtk.RadioButton.new_with_label_from_widget(
             self.phys_radio, "遮罩层"
         )
         self.phys_radio.connect("toggled", self._on_topology_toggled)
-        row.pack_start(self.phys_radio, False, False, 6)
-        row.pack_start(self.mask_radio, False, False, 6)
-        box.pack_start(row, False, False, 0)
+        scheme_row.pack_start(self.phys_radio, False, False, 6)
+        scheme_row.pack_start(self.mask_radio, False, False, 6)
+        box.pack_start(scheme_row, False, False, 0)
+
+        # 断开物理屏专属：远端看到的虚拟屏分辨率
+        self.phys_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.phys_panel.set_no_show_all(True)
+        res_row = self._hbox()
+        res_row.pack_start(self._label("虚拟分辨率", "ms-desc", wrap=False), False, False, 0)
+        self.res_combo = Gtk.ComboBoxText()
+        for w, h in PRESETS:
+            self.res_combo.append_text("%dx%d" % (w, h))
+        self.res_combo.connect("changed", self._on_res_changed)
+        res_row.pack_start(self.res_combo, False, False, 0)
+        self.refresh_combo = Gtk.ComboBoxText()
+        for hz in REFRESH_CHOICES:
+            self.refresh_combo.append_text(str(hz))
+        self.refresh_combo.connect("changed", self._on_res_changed)
+        res_row.pack_start(self.refresh_combo, False, False, 4)
+        res_row.pack_start(self._label("Hz", "ms-desc", wrap=False), False, False, 0)
+        self.phys_panel.pack_start(res_row, False, False, 0)
+        self.phys_panel.pack_start(
+            self._label("开启防护后远程软件连接的是这块虚拟屏。", "ms-desc"),
+            False, False, 0,
+        )
+        box.pack_start(self.phys_panel, False, False, 0)
 
         # 遮罩层专属选项（仅遮罩方案显示）
         self.mask_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -250,6 +395,7 @@ class MainWindow(Gtk.Window):
         box.pack_start(self.mask_box, False, False, 0)
 
         style_row = self._hbox()
+        style_row.pack_start(self._label("遮罩内容", "ms-desc", wrap=False), False, False, 0)
         self.solid_radio = Gtk.RadioButton.new_with_label(None, "纯色")
         self.image_radio = Gtk.RadioButton.new_with_label_from_widget(
             self.solid_radio, "自定义图片"
@@ -288,16 +434,66 @@ class MainWindow(Gtk.Window):
         self.image_row.pack_end(self.clear_img_btn, False, False, 0)
         self.mask_box.pack_start(self.image_row, False, False, 0)
 
-        prev_row = self._hbox()
+        # 遮罩预览：24px 色块之外再给一个放大预览框（对齐 Windows 设置窗）
+        prev_row = self._hbox(12)
+        self.overlay_preview = Gtk.DrawingArea()
+        self.overlay_preview.set_size_request(196, 110)
+        self.overlay_preview.connect("draw", self._draw_overlay_preview)
+        prev_row.pack_start(self.overlay_preview, False, False, 0)
+        prev_side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        prev_side.set_valign(Gtk.Align.CENTER)
         self.preview_btn = Gtk.Button(label="预览 5 秒")
         self.preview_btn.get_style_context().add_class("ms-ghost")
         self.preview_btn.connect("clicked", self._preview_overlay)
-        prev_row.pack_start(self.preview_btn, False, False, 0)
-        prev_row.pack_start(
-            self._label("本地全屏预览，5 秒后自动消失", "ms-desc"), True, True, 0
+        prev_side.pack_start(self.preview_btn, False, False, 0)
+        prev_side.pack_start(
+            self._label("本地全屏预览，5 秒后自动消失", "ms-desc"), False, False, 0
         )
+        prev_row.pack_start(prev_side, False, False, 0)
         self.mask_box.pack_start(prev_row, False, False, 0)
         return eb
+
+    def _build_author_card(self):
+        eb, box = self._card("作者")
+        inner = Gtk.EventBox()
+        inner.set_visible_window(False)
+        ibox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        ibox.set_valign(Gtk.Align.CENTER)
+        avatar_path = _asset("avatar.png")
+        if os.path.exists(avatar_path):
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(avatar_path, 56, 56, True)
+                ibox.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+            except Exception as e:
+                log("加载头像失败：%s" % e)
+        ibox.pack_start(self._label("jamhenry", "ms-author-name", wrap=False), False, False, 0)
+        ibox.pack_start(Gtk.Box(), True, True, 0)
+        ibox.pack_start(self._label("点击查看项目仓库", "ms-desc", wrap=False), False, False, 0)
+        ibox.pack_start(self._label("↗", "ms-author-arrow", wrap=False), False, False, 0)
+        inner.add(ibox)
+        inner.connect("button-press-event", self._open_project_page)
+        inner.connect("realize", self._set_hand_cursor)
+        box.pack_start(inner, False, False, 0)
+        return eb
+
+    def _set_hand_cursor(self, widget):
+        try:
+            win = widget.get_window()
+            if win is not None:
+                win.set_cursor(Gdk.Cursor.new_for_display(
+                    widget.get_display(), Gdk.CursorType.HAND2))
+        except Exception:
+            pass
+
+    def _open_project_page(self, *_):
+        try:
+            Gtk.show_uri_on_window(self, PROJECT_URL, Gdk.CURRENT_TIME)
+        except Exception:
+            try:
+                Gtk.show_uri(Gdk.Screen.get_default(), PROJECT_URL, Gdk.CURRENT_TIME)
+            except Exception as e:
+                log("打开项目主页失败：%s" % e)
+        return True
 
     def _build_unlock_card(self):
         eb, box = self._card("解除方式")
@@ -398,6 +594,7 @@ class MainWindow(Gtk.Window):
         self.hotkey_btn.set_label(cfg.hotkey)
         self.autostart_switch.set_active(cfg.autostart)
         self.min_switch.set_active(cfg.start_minimized)
+        self._update_theme_buttons()
 
     def save_from_ui(self, toast=True):
         cfg = self.cfg
@@ -470,6 +667,7 @@ class MainWindow(Gtk.Window):
         self.color_label.set_text(normalize_color(self.cfg.overlay_color))
         self.color_swatch.queue_draw()
         for widget, vis in (
+            (self.phys_panel, not mask),
             (self.mask_box, mask),
             (self.solid_row, mask and not image),
             (self.image_row, mask and image),
@@ -478,18 +676,84 @@ class MainWindow(Gtk.Window):
                 widget.show_all()
             else:
                 widget.hide()
+        if mask:
+            self.overlay_preview.queue_draw()
+        self._update_mode_status()
+
+    def _on_res_changed(self, *_):
+        self._update_mode_status()
+
+    def _update_mode_status(self):
+        c = self.cfg
+        mask = self.mask_radio.get_active()
+        image = self.image_radio.get_active()
+        swatch = False
+        if not mask:
+            w, h, hz = c.virtual_width, c.virtual_height, c.virtual_refresh
+            try:
+                w, h = (int(x) for x in self.res_combo.get_active_text().split("x"))
+            except Exception:
+                pass
+            try:
+                hz = int(self.refresh_combo.get_active_text())
+            except Exception:
+                pass
+            text = ("当前工作模式：断开物理屏（无信号待机）· 远端虚拟屏 "
+                    "%d × %d @ %dHz" % (w, h, hz))
+        elif not image:
+            text = "当前工作模式：遮罩层 · 纯色覆盖 %s" % normalize_color(c.overlay_color)
+            swatch = True
+        elif c.overlay_image:
+            text = "当前工作模式：遮罩层 · 图片覆盖 · %s" % c.overlay_image
+        else:
+            text = "当前工作模式：遮罩层 · 图片未选择（开启时回退纯色覆盖）"
+        self.mode_label.set_text(text)
+        if swatch:
+            self.mode_swatch.show_all()
+            self.mode_swatch.queue_draw()
+        else:
+            self.mode_swatch.hide()
 
     def _draw_color_swatch(self, area, cr):
         r, g, b = _rgb(self.cfg.overlay_color)
         cr.set_source_rgb(r, g, b)
         cr.rectangle(0, 0, area.get_allocated_width(), area.get_allocated_height())
         cr.fill()
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.25)
+        edge = 1.0 if self._dark else 0.0
+        cr.set_source_rgba(edge, edge, edge, 0.25)
         cr.set_line_width(1.0)
         cr.rectangle(
             0.5, 0.5,
             area.get_allocated_width() - 1.0, area.get_allocated_height() - 1.0,
         )
+        cr.stroke()
+        return False
+
+    def _draw_overlay_preview(self, area, cr):
+        w = max(1, area.get_allocated_width())
+        h = max(1, area.get_allocated_height())
+        r, g, b = _rgb(self.cfg.overlay_color)
+        cr.set_source_rgb(r, g, b)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        if self.image_radio.get_active():
+            path = overlay_image_path(self.cfg.overlay_image)
+            if path is not None and path.exists():
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(path), w, h, True)
+                    Gdk.cairo_set_source_pixbuf(
+                        cr, pb,
+                        (w - pb.get_width()) / 2.0,
+                        (h - pb.get_height()) / 2.0,
+                    )
+                    cr.paint()
+                except Exception:
+                    pass
+        edge = 1.0 if self._dark else 0.0
+        cr.set_source_rgba(edge, edge, edge, 0.2)
+        cr.set_line_width(1.0)
+        cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0)
         cr.stroke()
         return False
 
@@ -552,6 +816,7 @@ class MainWindow(Gtk.Window):
     def _clear_overlay_image(self, *_):
         self.cfg.overlay_image = ""
         self.img_name_label.set_text("未选择")
+        self._update_overlay_panels()
         self.show_toast("已清除遮罩图片（文件保留在配置目录）")
 
     def _preview_overlay(self, *_):

@@ -222,5 +222,35 @@ class OverlayConfigTests(unittest.TestCase):
             self.assertEqual(c2.overlay_image, "overlay.ext")
 
 
+class ThemeModeTests(unittest.TestCase):
+    def test_default_night(self):
+        self.assertEqual(cfgmod.Config().theme_mode, 1)
+
+    def test_load_and_clamp(self):
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".ini", delete=False, encoding="utf-8"
+        ) as f:
+            f.write("ThemeMode=0\n")
+            path = f.name
+        try:
+            self.assertEqual(cfgmod.Config().load(path).theme_mode, 0)
+        finally:
+            os.unlink(path)
+        c = cfgmod.Config()
+        c.theme_mode = 9
+        c.clamp()
+        self.assertEqual(c.theme_mode, 1)
+
+    def test_save_persists(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "magicscreen.ini")
+            c = cfgmod.Config()
+            c.theme_mode = 2
+            c.save(path)
+            text = open(path, encoding="utf-8").read()
+            self.assertIn("ThemeMode=2", text)
+            self.assertEqual(cfgmod.Config().load(path).theme_mode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

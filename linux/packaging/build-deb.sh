@@ -5,7 +5,7 @@ set -euo pipefail
 # 输出：linux/packaging/out/
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VER="${VERSION:-0.3.0}"
+VER="${VERSION:-0.4.0}"
 OUT="$ROOT/packaging/out"
 STAGE="$OUT/stage"
 
