@@ -7,6 +7,7 @@ import sys
 import threading
 
 from . import __version__
+from . import presets as preset_mod
 from . import xrandr as xr
 from .config import CONFIG_DIR, SELFTEST_PATH, SNAPSHOT_PATH, Config
 from .log import log
@@ -90,6 +91,14 @@ def run_selftest(cfg):
     add(parse_hotkey(cfg.hotkey) is not None, "备用热键配置", cfg.hotkey)
     if cfg.topology_mode == 0:
         lines.append("        本地屏方案：断开物理屏（独占，无信号）")
+    elif cfg.overlay_mode == 2:
+        pre = preset_mod.find(cfg.overlay_preset)
+        lines.append("        本地屏方案：遮罩层 — 场景 %s"
+                     % (pre["name"] if pre else cfg.overlay_preset))
+        if pre is not None:
+            p = preset_mod.image_path(pre)
+            if p is not None:
+                add(os.path.exists(p), "预设底图", p)
     else:
         lines.append(
             "        本地屏方案：遮罩层 — %s"
@@ -355,6 +364,37 @@ def main(argv=None):
                 self.stop_remote_async(cb=self._notify_result)
             elif st.state == "idle":
                 self.start_remote_async(cb=self._notify_result)
+
+        # ---- 遮罩场景快捷切换（托盘 / 设置页） ----
+        def apply_overlay_preset(self, preset_id, minutes=0):
+            pre = preset_mod.find(preset_id)
+            if pre is None:
+                return
+            cfg = self.cfg
+            cfg.overlay_mode = 2
+            cfg.overlay_preset = pre["id"]
+            if minutes and minutes > 0:
+                cfg.away_minutes = max(5, min(720, int(minutes)))
+            try:
+                cfg.save()
+            except OSError as e:
+                log("保存配置失败：%s" % e)
+            st = session_mod.current
+            overlay_active = st.state == "active" and cfg.topology_mode == 1
+            if overlay_active:
+                if self.shield_overlay is not None:
+                    self.shield_overlay.change_preset(cfg)
+                msg = "遮罩场景已切换：%s" % pre["name"]
+                if pre["id"] == "away":
+                    msg += "（%d 分钟）" % cfg.away_minutes
+            else:
+                msg = "遮罩场景已选择：%s（开启遮罩方案时生效）" % pre["name"]
+            log(msg)
+            if self.window is not None:
+                self.window.show_toast(msg)
+                self.window.reload_from_config()
+            if self.tray is not None:
+                self.tray.update(st.state, st.status_text())
 
         def _notify_result(self, ok, msg):
             if self.window is not None:

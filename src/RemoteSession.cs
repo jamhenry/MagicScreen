@@ -228,9 +228,16 @@ public class RemoteSession
         reassertFailures = 0;
         watchdog = new Timer(WatchdogTick, null, 500, 500);
 
-        string style = c.OverlayMode == 1 && !string.IsNullOrEmpty(c.OverlayImage)
-            ? "图片 " + c.OverlayImage
-            : "纯色 " + Config.NormalizeColor(c.OverlayColor);
+        string style;
+        if (c.OverlayMode == 2)
+        {
+            OverlayPreset pre = OverlayPresets.Find(c.OverlayPreset);
+            style = "场景 " + (pre != null ? pre.Name : "预设");
+        }
+        else if (c.OverlayMode == 1 && !string.IsNullOrEmpty(c.OverlayImage))
+            style = "图片 " + c.OverlayImage;
+        else
+            style = "纯色 " + Config.NormalizeColor(c.OverlayColor);
         lock (gate)
         {
             CurrentState = State.Active;

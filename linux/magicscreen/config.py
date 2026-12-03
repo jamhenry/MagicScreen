@@ -1,12 +1,14 @@
 """配置：与 Windows 版 MagicScreen.ini 键名兼容的扁平 INI。
 
 防护方案：0=断开物理屏（独占） 1=遮罩层（扩展 + 覆盖）。
-遮罩层样式：0=纯色（OverlayColor） 1=图片（OverlayImage）。
+遮罩层样式：0=纯色（OverlayColor） 1=图片（OverlayImage） 2=场景预设（OverlayPreset）。
 """
 
 import os
 import re
 from pathlib import Path
+
+from . import presets as preset_mod
 
 APP_ID = "magicscreen"
 
@@ -138,10 +140,12 @@ class Config:
     def __init__(self):
         # 防护方案：0=断开物理屏（独占） 1=遮罩层（扩展+覆盖）
         self.topology_mode = 1
-        # 遮罩层样式：0=纯色 1=遮罩图片
+        # 遮罩层样式：0=纯色 1=遮罩图片 2=场景预设
         self.overlay_mode = 0
         self.overlay_color = "#000000"
         self.overlay_image = ""         # 文件名，存放在配置目录
+        self.overlay_preset = "away"    # 场景预设：away/remote/task/standby
+        self.away_minutes = 30          # 「暂时离开」默认时长（分钟）
         self.virtual_output = ""        # 为空时自动探测（Virtual-* / DUMMY* / vkms*）
         self.virtual_width = 1920
         self.virtual_height = 1080
@@ -182,6 +186,8 @@ class Config:
         self.overlay_mode = _as_int(v.get("overlaymode"), self.overlay_mode)
         self.overlay_color = v.get("overlaycolor", self.overlay_color)
         self.overlay_image = v.get("overlayimage", self.overlay_image)
+        self.overlay_preset = v.get("overlaypreset", self.overlay_preset)
+        self.away_minutes = _as_int(v.get("awayminutes"), self.away_minutes)
         self.virtual_output = v.get("virtualoutput", self.virtual_output).strip()
         self.virtual_width = _as_int(v.get("virtualwidth"), self.virtual_width)
         self.virtual_height = _as_int(v.get("virtualheight"), self.virtual_height)
@@ -203,9 +209,20 @@ class Config:
             self.topology_mode = 1
         if self.theme_mode not in (0, 1, 2):
             self.theme_mode = 1
-        self.overlay_mode = 1 if self.overlay_mode == 1 else 0
+        self.overlay_mode = 1 if self.overlay_mode == 1 else (
+            2 if self.overlay_mode == 2 else 0
+        )
         self.overlay_color = normalize_color(self.overlay_color)
         self.overlay_image = normalize_image_name(self.overlay_image)
+        # 旧配置的 idle（待机钟面）已并入 standby（待机中）
+        if str(self.overlay_preset).strip().lower() == "idle":
+            self.overlay_preset = "standby"
+        if not preset_mod.is_valid(self.overlay_preset):
+            self.overlay_preset = "away"
+        else:
+            self.overlay_preset = preset_mod.find(self.overlay_preset)["id"]
+        if not (5 <= self.away_minutes <= 720):
+            self.away_minutes = min(720, max(5, self.away_minutes or 30))
         self.unlock_key = (
             normalize_unlock_key(self.unlock_key) or DEFAULT_UNLOCK_KEY
         )
@@ -229,10 +246,14 @@ class Config:
             "# MagicScreen 魔屏 (Linux) 配置文件",
             "# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（扩展+覆盖）",
             "TopologyMode=%d" % self.topology_mode,
-            "# 遮罩样式：0=纯色 1=图片（图片放在配置目录）",
+            "# 遮罩样式：0=纯色 1=图片（图片放在配置目录） 2=场景预设",
             "OverlayMode=%d" % self.overlay_mode,
             "OverlayColor=%s" % self.overlay_color,
             "OverlayImage=%s" % self.overlay_image,
+            "# 场景预设：away=暂时离开 remote=远程协作 task=本地任务运行 standby=待机中",
+            "OverlayPreset=%s" % self.overlay_preset,
+            "# 「暂时离开」默认时长（分钟，5-720）",
+            "AwayMinutes=%d" % self.away_minutes,
             "VirtualOutput=%s" % self.virtual_output,
             "VirtualWidth=%d" % self.virtual_width,
             "VirtualHeight=%d" % self.virtual_height,

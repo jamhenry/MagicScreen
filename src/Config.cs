@@ -95,9 +95,12 @@ public class Config
     // TopologyMode：0=断开物理屏（独占拓扑，显示器无信号待机）
     //               1=遮罩层（不改拓扑：本地全屏遮盖，遮罩对屏幕捕获不可见，远端照常操作）
     public int  TopologyMode = 1;
-    public int  OverlayMode = 0;           // 遮罩样式：0=纯色（OverlayColor） 1=自定义图片（OverlayImage）
+    // 遮罩样式：0=纯色（OverlayColor） 1=自定义图片（OverlayImage） 2=场景预设（OverlayPreset）
+    public int  OverlayMode = 0;
     public string OverlayColor = "#000000";
     public string OverlayImage = "";       // 图片文件名，相对程序目录（选择时复制为 overlay.ext）
+    public string OverlayPreset = "away";  // 场景预设：away/remote/task/standby
+    public int AwayMinutes = 30;           // 「暂时离开」默认时长（分钟）
     public List<string> CustomPresets = new List<string>(); // 额外自定义分辨率 "WxH@Hz"，最多 4 个（第 5 个槽留给当前选择）
 
     // ---- 解除方式 ----
@@ -158,6 +161,8 @@ public class Config
             case "overlaymode":  if (int.TryParse(v, out n)) OverlayMode = n; break;
             case "overlaycolor": OverlayColor = v; break;
             case "overlayimage": OverlayImage = v; break;
+            case "overlaypreset": OverlayPreset = v; break;
+            case "awayminutes":  if (int.TryParse(v, out n)) AwayMinutes = n; break;
             case "custompresets":
                 CustomPresets.Clear();
                 foreach (string p in (v ?? "").Split('|'))
@@ -187,10 +192,14 @@ public class Config
         lines.Add("Refresh=" + Refresh);
         lines.Add("# 防护方案：0=断开物理屏（独占，无信号） 1=遮罩层（仅本地遮盖，不改拓扑）");
         lines.Add("TopologyMode=" + TopologyMode);
-        lines.Add("# 遮罩样式：0=纯色 1=图片（图片放在程序目录）");
+        lines.Add("# 遮罩样式：0=纯色 1=自定义图片（图片放在程序目录） 2=场景预设");
         lines.Add("OverlayMode=" + OverlayMode);
         lines.Add("OverlayColor=" + OverlayColor);
         lines.Add("OverlayImage=" + OverlayImage);
+        lines.Add("# 场景预设：away=暂时离开 remote=远程协作 task=本地任务运行 standby=待机中");
+        lines.Add("OverlayPreset=" + OverlayPreset);
+        lines.Add("# 「暂时离开」默认时长（分钟，5-720）");
+        lines.Add("AwayMinutes=" + AwayMinutes);
         lines.Add("CustomPresets=" + string.Join("|", CustomPresets.ToArray()));
         lines.Add("# 解除方式");
         lines.Add("UnlockKey=" + UnlockKey);
@@ -222,7 +231,13 @@ public class Config
         if (ResHeight > 4320) ResHeight = 4320;
         if (Refresh < 24) Refresh = 24;
         if (Refresh > 240) Refresh = 240;
-        if (OverlayMode < 0 || OverlayMode > 1) OverlayMode = 0;
+        if (OverlayMode < 0 || OverlayMode > 2) OverlayMode = 0;
+        // 旧配置的 idle（待机钟面）已并入 standby（待机中）
+        if (string.Equals(OverlayPreset, "idle", StringComparison.OrdinalIgnoreCase))
+            OverlayPreset = "standby";
+        if (!OverlayPresets.IsValid(OverlayPreset)) OverlayPreset = "away";
+        if (AwayMinutes < 5) AwayMinutes = 5;
+        if (AwayMinutes > 720) AwayMinutes = 720;
         if (TopologyMode < 0 || TopologyMode > 1) TopologyMode = 1;
         if (ThemeMode < 0 || ThemeMode > 2) ThemeMode = 1;
         OverlayColor = NormalizeColor(OverlayColor);

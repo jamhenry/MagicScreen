@@ -494,9 +494,10 @@ public class Card : Panel
 // ---------------------------------------------------------------------------
 public class MaskPreview : Control
 {
-    public int Mode;                 // 0=纯色 1=图片
+    public int Mode;                 // 0=纯色 1=图片 2=场景预设
     public Color Fill = Color.Black;
     public string ImageFile = "";
+    public string PresetId = "";
 
     Image img;
     string loadedFile = "\0";
@@ -508,11 +509,12 @@ public class MaskPreview : Control
         BackColor = Theme.Card;
     }
 
-    public void SetState(int mode, Color fill, string file)
+    public void SetState(int mode, Color fill, string file, string presetId)
     {
         Mode = mode;
         Fill = fill;
         ImageFile = file ?? "";
+        PresetId = presetId ?? "";
         Invalidate();
     }
 
@@ -540,9 +542,78 @@ public class MaskPreview : Control
                 }
                 g.ResetClip();
             }
+            else if (Mode == 2)
+            {
+                g.SetClip(p);
+                DrawPreset(g, rect);
+                g.ResetClip();
+            }
             using (Pen pen = new Pen(Theme.Border, 1)) g.DrawPath(pen, p);
         }
         base.OnPaint(e);
+    }
+
+    void DrawPreset(Graphics g, Rectangle rect)
+    {
+        OverlayPreset pre = OverlayPresets.Find(PresetId);
+        if (pre == null)
+        {
+            TextRenderer.DrawText(g, "场景预设", Theme.Scaled(Theme.F9), rect, Theme.SubText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+        Bitmap bg = ShieldOverlay.GetPreviewBitmap(pre.Id);
+        if (bg != null)
+        {
+            float scale = Math.Max((float)rect.Width / bg.Width, (float)rect.Height / bg.Height);
+            int w = (int)(bg.Width * scale) + 1, h = (int)(bg.Height * scale) + 1;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(bg, new Rectangle(rect.X + (rect.Width - w) / 2,
+                rect.Y + (rect.Height - h) / 2, w, h));
+        }
+        else
+        {
+            using (LinearGradientBrush lg = new LinearGradientBrush(rect,
+                Color.FromArgb(0x0C, 0x10, 0x17), Color.FromArgb(0x1A, 0x25, 0x30), 90f))
+                g.FillRectangle(lg, rect);
+        }
+
+        const TextFormatFlags center = TextFormatFlags.HorizontalCenter
+            | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+            | TextFormatFlags.NoPrefix;
+        Color titleColor = Color.FromArgb(238, 242, 247);
+        Color subColor = Color.FromArgb(168, 180, 194);
+        int h0 = rect.Height;
+        if (pre.Layout == OverlayPresetLayout.Standard)
+        {
+            Band(g, pre.Title, Theme.Scaled(Theme.F9), titleColor, rect,
+                0.38f, 0.60f, center);
+            Band(g, pre.Subtitle, Theme.Scaled(Theme.F75), subColor, rect,
+                0.62f, 0.76f, center);
+        }
+        else
+        {
+            Band(g, "10:24", Theme.Scaled(Theme.F12), titleColor, rect,
+                0.12f, 0.46f, center);
+            Band(g, pre.Title, Theme.Scaled(Theme.F75), titleColor, rect,
+                0.48f, 0.62f, center);
+            Band(g, pre.Subtitle, Theme.Scaled(Theme.F75), subColor, rect,
+                0.64f, 0.78f, center);
+        }
+        Band(g, "MAGICSCREEN", Theme.Scaled(Theme.F75), Color.FromArgb(140, 152, 166),
+            rect, 0.84f, 0.96f, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+            | TextFormatFlags.NoPrefix);
+    }
+
+    static void Band(Graphics g, string text, Font font, Color color, Rectangle rect,
+        float top, float bottom, TextFormatFlags flags)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        Rectangle r = new Rectangle(rect.X + 4,
+            rect.Y + (int)(rect.Height * top),
+            rect.Width - 8,
+            Math.Max(1, (int)(rect.Height * (bottom - top))));
+        TextRenderer.DrawText(g, text, font, r, color, flags);
     }
 
     void EnsureImage()

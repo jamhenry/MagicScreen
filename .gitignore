@@ -26,3 +26,6 @@ __pycache__/
 # 运行时辅助文件
 /MagicScreen.topology.txt
 /overlay.jpg
+
+# 预设底图生成素材（成品在 src/assets 与 linux/magicscreen/assets/overlays）
+/vibe_images/

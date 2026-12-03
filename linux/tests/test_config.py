@@ -222,6 +222,76 @@ class OverlayConfigTests(unittest.TestCase):
             self.assertEqual(c2.overlay_image, "overlay.ext")
 
 
+class OverlayPresetTests(unittest.TestCase):
+    def test_defaults(self):
+        c = cfgmod.Config()
+        self.assertEqual(c.overlay_preset, "away")
+        self.assertEqual(c.away_minutes, 30)
+
+    def test_load_keys(self):
+        text = "\n".join(
+            [
+                "OverlayMode=2",
+                "OverlayPreset=task",
+                "AwayMinutes=45",
+            ]
+        )
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".ini", delete=False, encoding="utf-8"
+        ) as f:
+            f.write(text)
+            path = f.name
+        try:
+            c = cfgmod.Config().load(path)
+            self.assertEqual(c.overlay_mode, 2)
+            self.assertEqual(c.overlay_preset, "task")
+            self.assertEqual(c.away_minutes, 45)
+        finally:
+            os.unlink(path)
+
+    def test_clamp(self):
+        c = cfgmod.Config()
+        c.overlay_mode = 9
+        c.overlay_preset = "bogus"
+        c.away_minutes = 1
+        c.clamp()
+        self.assertEqual(c.overlay_mode, 0)
+        self.assertEqual(c.overlay_preset, "away")
+        self.assertEqual(c.away_minutes, 5)
+        c.away_minutes = 9999
+        c.clamp()
+        self.assertEqual(c.away_minutes, 720)
+
+    def test_legacy_idle_migrates_to_standby(self):
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".ini", delete=False, encoding="utf-8"
+        ) as f:
+            f.write("OverlayMode=2\nOverlayPreset=idle\n")
+            path = f.name
+        try:
+            c = cfgmod.Config().load(path)
+            self.assertEqual(c.overlay_mode, 2)
+            self.assertEqual(c.overlay_preset, "standby")
+        finally:
+            os.unlink(path)
+
+    def test_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "magicscreen.ini")
+            c = cfgmod.Config()
+            c.overlay_mode = 2
+            c.overlay_preset = "standby"
+            c.away_minutes = 60
+            c.save(path)
+            text = open(path, encoding="utf-8").read()
+            self.assertIn("OverlayPreset=standby", text)
+            self.assertIn("AwayMinutes=60", text)
+            c2 = cfgmod.Config().load(path)
+            self.assertEqual(c2.overlay_mode, 2)
+            self.assertEqual(c2.overlay_preset, "standby")
+            self.assertEqual(c2.away_minutes, 60)
+
+
 class ThemeModeTests(unittest.TestCase):
     def test_default_night(self):
         self.assertEqual(cfgmod.Config().theme_mode, 1)

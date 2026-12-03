@@ -1,5 +1,6 @@
 """GTK3 设置窗口、按键录制对话框、连按进度浮层。"""
 
+import datetime
 import os
 import shutil
 import subprocess
@@ -8,9 +9,17 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
+gi.require_version("Pango", "1.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango, PangoCairo
+
+try:
+    import cairo
+except Exception:
+    cairo = None
 
 from . import autostart
+from . import presets as preset_mod
 from . import session as session_mod
 from . import virtual
 from . import xrandr as xr
@@ -397,11 +406,16 @@ class MainWindow(Gtk.Window):
         style_row = self._hbox()
         style_row.pack_start(self._label("遮罩内容", "ms-desc", wrap=False), False, False, 0)
         self.solid_radio = Gtk.RadioButton.new_with_label(None, "纯色")
+        self.preset_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self.solid_radio, "场景预设"
+        )
         self.image_radio = Gtk.RadioButton.new_with_label_from_widget(
             self.solid_radio, "自定义图片"
         )
         self.solid_radio.connect("toggled", self._on_mask_style_toggled)
+        self.preset_radio.connect("toggled", self._on_mask_style_toggled)
         style_row.pack_start(self.solid_radio, False, False, 6)
+        style_row.pack_start(self.preset_radio, False, False, 6)
         style_row.pack_start(self.image_radio, False, False, 6)
         self.mask_box.pack_start(style_row, False, False, 0)
 
@@ -434,8 +448,22 @@ class MainWindow(Gtk.Window):
         self.image_row.pack_end(self.clear_img_btn, False, False, 0)
         self.mask_box.pack_start(self.image_row, False, False, 0)
 
+        # 场景预设 chips（选择即用于保存后的遮罩；整行居中）
+        self.preset_row = self._hbox(6)
+        self.preset_row.set_no_show_all(True)
+        self.preset_row.set_halign(Gtk.Align.CENTER)
+        self.preset_btns = {}
+        for p in preset_mod.PRESETS:
+            btn = Gtk.Button(label=p["name"])
+            btn.get_style_context().add_class("ms-seg")
+            btn.connect("clicked", self._on_preset_clicked, p["id"])
+            self.preset_row.pack_start(btn, False, False, 0)
+            self.preset_btns[p["id"]] = btn
+        self.mask_box.pack_start(self.preset_row, False, False, 0)
+
         # 遮罩预览：24px 色块之外再给一个放大预览框（对齐 Windows 设置窗）
         prev_row = self._hbox(12)
+        prev_row.set_margin_top(8)
         self.overlay_preview = Gtk.DrawingArea()
         self.overlay_preview.set_size_request(196, 110)
         self.overlay_preview.connect("draw", self._draw_overlay_preview)
@@ -582,7 +610,9 @@ class MainWindow(Gtk.Window):
             self.phys_radio.set_active(True)
         else:
             self.mask_radio.set_active(True)
-        if cfg.overlay_mode == 1:
+        if cfg.overlay_mode == 2:
+            self.preset_radio.set_active(True)
+        elif cfg.overlay_mode == 1:
             self.image_radio.set_active(True)
         else:
             self.solid_radio.set_active(True)
@@ -608,7 +638,12 @@ class MainWindow(Gtk.Window):
         except Exception:
             pass
         cfg.topology_mode = 0 if self.phys_radio.get_active() else 1
-        cfg.overlay_mode = 1 if self.image_radio.get_active() else 0
+        if self.preset_radio.get_active():
+            cfg.overlay_mode = 2
+        elif self.image_radio.get_active():
+            cfg.overlay_mode = 1
+        else:
+            cfg.overlay_mode = 0
         cfg.required_presses = int(self.press_spin.get_value())
         gi = self.gap_combo.get_active()
         if 0 <= gi < len(self._gap_values):
@@ -628,6 +663,9 @@ class MainWindow(Gtk.Window):
         if toast:
             if cfg.topology_mode == 0:
                 scheme = "断开物理屏"
+            elif cfg.overlay_mode == 2:
+                pre = preset_mod.find(cfg.overlay_preset)
+                scheme = "遮罩场景 %s" % (pre["name"] if pre else cfg.overlay_preset)
             elif cfg.overlay_mode == 1:
                 scheme = "遮罩图片"
             else:
@@ -664,21 +702,42 @@ class MainWindow(Gtk.Window):
     def _update_overlay_panels(self):
         mask = self.mask_radio.get_active()
         image = self.image_radio.get_active()
+        preset = self.preset_radio.get_active()
         self.color_label.set_text(normalize_color(self.cfg.overlay_color))
         self.color_swatch.queue_draw()
         for widget, vis in (
             (self.phys_panel, not mask),
             (self.mask_box, mask),
-            (self.solid_row, mask and not image),
+            (self.solid_row, mask and not image and not preset),
             (self.image_row, mask and image),
+            (self.preset_row, mask and preset),
         ):
             if vis:
                 widget.show_all()
             else:
                 widget.hide()
+        for pid, btn in self.preset_btns.items():
+            ctx = btn.get_style_context()
+            on = pid == self.cfg.overlay_preset
+            if on:
+                ctx.remove_class("ms-seg")
+                ctx.add_class("ms-seg-on")
+            else:
+                ctx.remove_class("ms-seg-on")
+                ctx.add_class("ms-seg")
         if mask:
             self.overlay_preview.queue_draw()
         self._update_mode_status()
+
+    def _on_preset_clicked(self, _btn, preset_id):
+        self.cfg.overlay_preset = preset_id
+        self._update_overlay_panels()
+
+    def reload_from_config(self):
+        """托盘切换场景后，把配置变化同步回设置窗口（隐藏时跳过）。"""
+        if not self.get_visible():
+            return
+        self._sync_from_config()
 
     def _on_res_changed(self, *_):
         self._update_mode_status()
@@ -687,6 +746,7 @@ class MainWindow(Gtk.Window):
         c = self.cfg
         mask = self.mask_radio.get_active()
         image = self.image_radio.get_active()
+        preset = self.preset_radio.get_active()
         swatch = False
         if not mask:
             w, h, hz = c.virtual_width, c.virtual_height, c.virtual_refresh
@@ -700,6 +760,10 @@ class MainWindow(Gtk.Window):
                 pass
             text = ("当前工作模式：断开物理屏（无信号待机）· 远端虚拟屏 "
                     "%d × %d @ %dHz" % (w, h, hz))
+        elif preset:
+            pre = preset_mod.find(c.overlay_preset)
+            text = "当前工作模式：遮罩层 · 场景 %s" % (
+                pre["name"] if pre else c.overlay_preset)
         elif not image:
             text = "当前工作模式：遮罩层 · 纯色覆盖 %s" % normalize_color(c.overlay_color)
             swatch = True
@@ -736,7 +800,31 @@ class MainWindow(Gtk.Window):
         cr.set_source_rgb(r, g, b)
         cr.rectangle(0, 0, w, h)
         cr.fill()
-        if self.image_radio.get_active():
+        if self.preset_radio.get_active():
+            pre = preset_mod.find(self.cfg.overlay_preset)
+            path = preset_mod.image_path(pre) if pre else None
+            if path is not None and os.path.exists(path):
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(path), w, h, True)
+                    Gdk.cairo_set_source_pixbuf(
+                        cr, pb,
+                        (w - pb.get_width()) / 2.0,
+                        (h - pb.get_height()) / 2.0,
+                    )
+                    cr.paint()
+                except Exception:
+                    pass
+            elif cairo is not None:
+                pat = cairo.LinearGradient(0, 0, 0, h)
+                pat.add_color_stop_rgb(0, 12 / 255.0, 16 / 255.0, 23 / 255.0)
+                pat.add_color_stop_rgb(1, 26 / 255.0, 37 / 255.0, 50 / 255.0)
+                cr.set_source(pat)
+                cr.rectangle(0, 0, w, h)
+                cr.fill()
+            if pre is not None:
+                self._draw_preview_preset_text(cr, w, h, pre)
+        elif self.image_radio.get_active():
             path = overlay_image_path(self.cfg.overlay_image)
             if path is not None and path.exists():
                 try:
@@ -756,6 +844,34 @@ class MainWindow(Gtk.Window):
         cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0)
         cr.stroke()
         return False
+
+    def _draw_preview_preset_text(self, cr, w, h, pre):
+        if pre["layout"] == preset_mod.LAYOUT_STANDARD:
+            self._pango_text(cr, pre["title"], h * 0.10, w / 2.0, h * 0.46, 0.96)
+            self._pango_text(cr, pre["subtitle"], h * 0.062, w / 2.0, h * 0.66, 0.72)
+        else:
+            self._pango_text(cr, "10:24", h * 0.30, w / 2.0, h * 0.38, 0.96)
+            self._pango_text(cr, pre["title"], h * 0.072,
+                             w / 2.0, h * 0.58, 0.90)
+            self._pango_text(cr, pre["subtitle"], h * 0.058,
+                             w / 2.0, h * 0.72, 0.60)
+
+    @staticmethod
+    def _pango_text(cr, text, px, cx, cy, alpha=1.0):
+        if not text:
+            return
+        lay = PangoCairo.create_layout(cr)
+        desc = Pango.FontDescription()
+        desc.set_family("Noto Sans CJK SC")
+        desc.set_absolute_size(max(6.0, px) * Pango.SCALE)
+        lay.set_font_description(desc)
+        lay.set_text(text, -1)
+        tw, th = lay.get_size()
+        tw /= float(Pango.SCALE)
+        th /= float(Pango.SCALE)
+        cr.set_source_rgba(1, 1, 1, alpha)
+        cr.move_to(cx - tw / 2.0, cy - th / 2.0)
+        PangoCairo.show_layout(cr, lay)
 
     def _pick_overlay_color(self, *_):
         dlg = Gtk.ColorChooserDialog(title="选择遮罩颜色", transient_for=self)

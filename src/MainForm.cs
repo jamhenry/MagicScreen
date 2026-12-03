@@ -46,12 +46,15 @@ public class MainForm : Form
     FlatButton schemePhysBtn;
     FlatButton schemeMaskBtn;
     FlatButton maskColorBtn;
+    FlatButton maskPresetBtn;
     FlatButton maskImageBtn;
     FlatButton overlayPickBtn;
     FlatButton overlayClearBtn;
     Panel maskPanel;
     Panel solidPanel;
+    Panel presetPanel;
     Panel overlayPanel;
+    readonly List<FlatButton> presetBtns = new List<FlatButton>();
     Panel colorSwatch;
     Label colorHex;
     Label overlayImageName;
@@ -448,21 +451,28 @@ public class MainForm : Form
         maskPanel = new Panel();
         maskPanel.BackColor = Theme.Card;
         maskPanel.Location = new Point(0, 120);
-        maskPanel.Size = new Size(434, 208);
+        maskPanel.Size = new Size(434, 232);
         cardB.Controls.Add(maskPanel);
 
         AddLabel(maskPanel, "遮罩内容", 20, 6, Theme.F9, Theme.SubText);
         maskColorBtn = new FlatButton();
         maskColorBtn.Text = "纯色";
-        maskColorBtn.Size = new Size(96, 32);
+        maskColorBtn.Size = new Size(80, 32);
         maskColorBtn.Location = new Point(118, 0);
         maskColorBtn.Click += delegate { SetMaskStyle(0); };
         maskPanel.Controls.Add(maskColorBtn);
 
+        maskPresetBtn = new FlatButton();
+        maskPresetBtn.Text = "场景预设";
+        maskPresetBtn.Size = new Size(104, 32);
+        maskPresetBtn.Location = new Point(206, 0);
+        maskPresetBtn.Click += delegate { SetMaskStyle(2); };
+        maskPanel.Controls.Add(maskPresetBtn);
+
         maskImageBtn = new FlatButton();
         maskImageBtn.Text = "自定义图片";
-        maskImageBtn.Size = new Size(124, 32);
-        maskImageBtn.Location = new Point(224, 0);
+        maskImageBtn.Size = new Size(108, 32);
+        maskImageBtn.Location = new Point(318, 0);
         maskImageBtn.Click += delegate { SetMaskStyle(1); };
         maskPanel.Controls.Add(maskImageBtn);
 
@@ -536,11 +546,51 @@ public class MainForm : Form
         };
         overlayPanel.Controls.Add(overlayClearBtn);
 
+        // 预设子行：场景 chips（选择即生效于保存后的遮罩）
+        presetPanel = new Panel();
+        presetPanel.BackColor = Theme.Card;
+        presetPanel.Location = new Point(0, 38);
+        presetPanel.Size = new Size(434, 40);
+        maskPanel.Controls.Add(presetPanel);
+
+        int chipGap = 8;
+        int chipsW = 0;
+        List<int> chipWidths = new List<int>();
+        foreach (OverlayPreset p in OverlayPresets.All)
+        {
+            int w = TextRenderer.MeasureText(p.Name, Theme.F9,
+                Size.Empty, TextFormatFlags.NoPadding).Width + 20;
+            if (w < 64) w = 64;
+            chipWidths.Add(w);
+            chipsW += w;
+        }
+        chipsW += chipGap * (OverlayPresets.All.Length - 1);
+        int chipX = (434 - chipsW) / 2;
+        int ci = 0;
+        foreach (OverlayPreset p in OverlayPresets.All)
+        {
+            OverlayPreset captured = p;
+            int chipW = chipWidths[ci++];
+            FlatButton chip = new FlatButton();
+            chip.Text = p.Name;
+            chip.Size = new Size(chipW, 30);
+            chip.Font = Theme.F9;
+            chip.Location = new Point(chipX, 4);
+            chip.Click += delegate
+            {
+                cfg.OverlayPreset = captured.Id;
+                UpdateEffectState();
+            };
+            presetPanel.Controls.Add(chip);
+            presetBtns.Add(chip);
+            chipX += chipW + chipGap;
+        }
+
         // 预览（本地屏幕实际被遮盖的样子）
-        AddLabel(maskPanel, "预览", 20, 121, Theme.F9, Theme.SubText);
+        AddLabel(maskPanel, "预览", 20, 133, Theme.F9, Theme.SubText);
         preview = new MaskPreview();
-        preview.Location = new Point(118, 84);
-        preview.Size = new Size(160, 90);
+        preview.Location = new Point(118, 88);
+        preview.Size = new Size(196, 110);
         maskPanel.Controls.Add(preview);
 
         maskHint = new Label();
@@ -549,7 +599,7 @@ public class MainForm : Form
         maskHint.BackColor = Theme.Card;
         maskHint.AutoSize = false;
         maskHint.Size = new Size(394, 22);
-        maskHint.Location = new Point(20, 182);
+        maskHint.Location = new Point(20, 204);
         maskPanel.Controls.Add(maskHint);
 
         // 启动（固定位于左列下方，与右列 GitHub 卡片同高对齐）
@@ -965,10 +1015,16 @@ public class MainForm : Form
         finally { loading = false; }
     }
 
+    public void ReloadFromConfig()
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        SyncFromConfig();
+    }
+
     void SaveFromUi()
     {
         cfg.TopologyMode = schemeMaskBtn.Selected ? 1 : 0;
-        cfg.OverlayMode = maskImageBtn.Selected ? 1 : 0;
+        cfg.OverlayMode = maskPresetBtn.Selected ? 2 : (maskImageBtn.Selected ? 1 : 0);
         cfg.StartMinimized = toggleStartMin.Checked;
         cfg.AutoStart = toggleAutoStart.Checked;
         cfg.RequiredPresses = pressCombo.SelectedIndex >= 0 ? pressCombo.SelectedIndex + 2 : cfg.RequiredPresses;
@@ -995,12 +1051,15 @@ public class MainForm : Form
 
     void SetMaskStyle(int style)
     {
-        cfg.OverlayMode = style == 0 ? 0 : 1;
+        cfg.OverlayMode = style < 0 || style > 2 ? 0 : style;
         maskColorBtn.Selected = cfg.OverlayMode == 0;
+        maskPresetBtn.Selected = cfg.OverlayMode == 2;
         maskImageBtn.Selected = cfg.OverlayMode == 1;
         maskColorBtn.Invalidate();
+        maskPresetBtn.Invalidate();
         maskImageBtn.Invalidate();
         solidPanel.Visible = cfg.OverlayMode == 0;
+        presetPanel.Visible = cfg.OverlayMode == 2;
         overlayPanel.Visible = cfg.OverlayMode == 1;
         UpdateEffectState();
     }
@@ -1010,14 +1069,47 @@ public class MainForm : Form
         colorSwatch.BackColor = ParseOverlayColor(cfg.OverlayColor);
         colorHex.Text = Config.NormalizeColor(cfg.OverlayColor);
         overlayImageName.Text = string.IsNullOrEmpty(cfg.OverlayImage) ? "未选择" : cfg.OverlayImage;
-        if (cfg.OverlayMode == 1 && !string.IsNullOrEmpty(cfg.OverlayImage))
+        foreach (FlatButton chip in presetBtns)
+        {
+            bool sel = string.Equals((string)chip.Text, ChipName(cfg.OverlayPreset),
+                StringComparison.Ordinal);
+            if (chip.Selected != sel) { chip.Selected = sel; chip.Invalidate(); }
+        }
+        OverlayPreset pre = OverlayPresets.Find(cfg.OverlayPreset);
+        if (cfg.OverlayMode == 2 && pre != null)
+            maskHint.Text = PresetHint(pre);
+        else if (cfg.OverlayMode == 1 && !string.IsNullOrEmpty(cfg.OverlayImage))
             maskHint.Text = "图片盖住本地屏幕；远端仍看到并可操作遮罩下的桌面。";
         else if (cfg.OverlayMode == 1)
             maskHint.Text = "尚未选择图片，开启时将回退为纯色遮罩。";
         else
             maskHint.Text = "纯色盖住本地屏幕；远端照常看到桌面，遮罩对屏幕捕获不可见。";
-        preview.SetState(cfg.OverlayMode, ParseOverlayColor(cfg.OverlayColor), cfg.OverlayImage);
+        preview.SetState(cfg.OverlayMode, ParseOverlayColor(cfg.OverlayColor),
+            cfg.OverlayImage, cfg.OverlayPreset);
         UpdateModeStatus();
+    }
+
+    static string ChipName(string presetId)
+    {
+        OverlayPreset p = OverlayPresets.Find(presetId);
+        return p != null ? p.Name : "";
+    }
+
+    string PresetHint(OverlayPreset pre)
+    {
+        switch (pre.Id)
+        {
+            case "away":
+                return "底图 + 预计返回倒计时（默认 " + cfg.AwayMinutes + " 分钟）· 托盘可快捷切换";
+            case "remote":
+                return "底图 + 远程会话指示 · 托盘可快捷切换";
+            case "task":
+                return "底图 + 实时已运行时长 · 托盘可快捷切换";
+            case "standby":
+                return "夜景底图 + 实时时钟日期 · 托盘可快捷切换";
+            default:
+                return "纯渐变 + 大时钟日期 · 托盘可快捷切换";
+        }
     }
 
     void UpdateModeStatus()
@@ -1035,6 +1127,13 @@ public class MainForm : Form
             modeSwatch.BackColor = ParseOverlayColor(cfg.OverlayColor);
             modeSwatch.Visible = true;
             modeSwatch.Invalidate();
+        }
+        else if (cfg.OverlayMode == 2)
+        {
+            OverlayPreset pre = OverlayPresets.Find(cfg.OverlayPreset);
+            modeLabel.Text = "当前工作模式：遮罩层 · 场景 "
+                + (pre != null ? pre.Name : cfg.OverlayPreset);
+            modeSwatch.Visible = false;
         }
         else
         {
@@ -1054,6 +1153,11 @@ public class MainForm : Form
     string SchemeText()
     {
         if (cfg.TopologyMode == 0) return "断开物理屏";
+        if (cfg.OverlayMode == 2)
+        {
+            OverlayPreset pre = OverlayPresets.Find(cfg.OverlayPreset);
+            return "遮罩场景 " + (pre != null ? pre.Name : cfg.OverlayPreset);
+        }
         return cfg.OverlayMode == 1
             ? "遮罩图片"
             : "遮罩纯色 " + Config.NormalizeColor(cfg.OverlayColor);

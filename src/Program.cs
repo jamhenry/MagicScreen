@@ -115,8 +115,10 @@ static class Program
     // 遮罩预览：不碰显示拓扑，把遮罩铺满所有屏幕 N 秒（目测样式用）
     static void RunOverlayPreview(Config cfg, int seconds)
     {
+        OverlayPreset pre = cfg.OverlayMode == 2 ? OverlayPresets.Find(cfg.OverlayPreset) : null;
         Log.Write("遮罩预览：" + seconds + " 秒，"
-            + (cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
+            + (pre != null ? "场景 " + pre.Name
+                : cfg.OverlayMode == 1 ? "图片 " + cfg.OverlayImage : "纯色 " + cfg.OverlayColor));
         using (Form host = new Form())
         {
             host.ShowInTaskbar = false;
@@ -332,6 +334,43 @@ public class AppCtx : ApplicationContext
         session.StopAsync();
         Form.RefreshStatus();
         tray.Update();
+    }
+
+    // ------------------------------------------------------------------
+    //  遮罩场景（托盘快捷切换）
+    // ------------------------------------------------------------------
+    public void ApplyOverlayPreset(string id, int awayMinutes)
+    {
+        OverlayPreset pre = OverlayPresets.Find(id);
+        if (pre == null) return;
+        Cfg.OverlayMode = 2;
+        Cfg.OverlayPreset = pre.Id;
+        if (awayMinutes > 0) Cfg.AwayMinutes = awayMinutes;
+        SaveConfig(Cfg);
+
+        bool overlayActive = session.IsActive && Cfg.TopologyMode == 1;
+        if (overlayActive)
+        {
+            int mins = awayMinutes > 0 ? awayMinutes : Cfg.AwayMinutes;
+            ShieldOverlay.ChangePreset(pre, mins);
+            string extra = pre.Id == "away" ? "（" + mins + " 分钟）" : "";
+            Toast("遮罩场景已切换", pre.Name + extra);
+        }
+        else
+        {
+            Toast("遮罩场景已选择", pre.Name + "（开启远程模式·遮罩方案时生效）");
+        }
+        try { Form.ReloadFromConfig(); } catch { }
+        tray.Update();
+    }
+
+    public void ApplyOverlayPresetAwayCustom()
+    {
+        using (PresetMinutesDialog dlg = new PresetMinutesDialog(Cfg.AwayMinutes))
+        {
+            if (dlg.ShowDialog(Form) != DialogResult.OK) return;
+            ApplyOverlayPreset("away", dlg.Minutes);
+        }
     }
 
     public void RunTest(int seconds)
@@ -801,6 +840,7 @@ public class TrayHost : IDisposable
     AppCtx ctx;
     NotifyIcon ni;
     MenuItem toggleItem;
+    readonly List<MenuItem> sceneItems = new List<MenuItem>();
     Icon iconIdle, iconActive, iconBusy;
 
     public TrayHost(AppCtx c)
@@ -825,6 +865,31 @@ public class TrayHost : IDisposable
         toggleItem.DefaultItem = true;
         menu.MenuItems.Add(toggleItem);
         menu.MenuItems.Add(new MenuItem("-"));
+
+        // 遮罩场景快捷切换（选择即持久化，遮罩可见时立即生效）
+        MenuItem sceneMenu = new MenuItem("遮罩场景");
+        MenuItem awayItem = new MenuItem("暂时离开");
+        awayItem.MenuItems.Add(SceneItem("15 分钟", "away", 15));
+        awayItem.MenuItems.Add(SceneItem("30 分钟", "away", 30));
+        awayItem.MenuItems.Add(SceneItem("60 分钟", "away", 60));
+        MenuItem customItem = new MenuItem("自定义…",
+            delegate { ctx.ApplyOverlayPresetAwayCustom(); });
+        awayItem.MenuItems.Add(customItem);
+        awayItem.Tag = "away";
+        sceneItems.Add(awayItem);
+        sceneMenu.MenuItems.Add(awayItem);
+        foreach (OverlayPreset p in OverlayPresets.All)
+        {
+            if (p.Id == "away") continue;
+            OverlayPreset captured = p;
+            MenuItem item = new MenuItem(p.Name,
+                delegate { ctx.ApplyOverlayPreset(captured.Id, 0); });
+            item.Tag = p.Id;
+            sceneItems.Add(item);
+            sceneMenu.MenuItems.Add(item);
+        }
+        menu.MenuItems.Add(sceneMenu);
+
         menu.MenuItems.Add(new MenuItem("打开设置", delegate { ctx.ShowSettings(); }));
         menu.MenuItems.Add(new MenuItem("打开驱动下载页", delegate
         {
@@ -833,6 +898,14 @@ public class TrayHost : IDisposable
         menu.MenuItems.Add(new MenuItem("-"));
         menu.MenuItems.Add(new MenuItem("退出", delegate { ctx.ExitRequested(); }));
         ni.ContextMenu = menu;
+    }
+
+    MenuItem SceneItem(string text, string presetId, int minutes)
+    {
+        string id = presetId;
+        int mins = minutes;
+        MenuItem item = new MenuItem(text, delegate { ctx.ApplyOverlayPreset(id, mins); });
+        return item;
     }
 
     static Icon MakeIcon(Color color)
@@ -859,6 +932,22 @@ public class TrayHost : IDisposable
         bool busy = s.CurrentState == RemoteSession.State.Starting || s.CurrentState == RemoteSession.State.Stopping;
         ni.Icon = busy ? iconBusy : (active ? iconActive : iconIdle);
         toggleItem.Text = active || busy ? "结束远程模式" : "开启远程模式";
+        bool presetMode = ctx.Cfg != null && ctx.Cfg.OverlayMode == 2;
+        foreach (MenuItem item in sceneItems)
+        {
+            string id = item.Tag as string;
+            bool on = presetMode && ctx.Cfg != null && ctx.Cfg.OverlayPreset == id;
+            if (item.MenuItems.Count > 0)
+            {
+                // 带子菜单的项不能设置 Checked，用文本勾号代替
+                string baseText = "暂时离开";
+                item.Text = on ? "✓ " + baseText : baseText;
+            }
+            else
+            {
+                item.Checked = on;
+            }
+        }
         string text = "MagicScreen · " + s.StatusText;
         if (text.Length > 63) text = text.Substring(0, 63);
         ni.Text = text;
@@ -936,6 +1025,65 @@ public static class DriverInstaller
 }
 
 // ---------------------------------------------------------------------------
+//  「暂时离开」自定义时长（托盘入口）
+// ---------------------------------------------------------------------------
+public class PresetMinutesDialog : Form
+{
+    NumericUpDown num;
+    public int Minutes { get { return (int)num.Value; } }
+
+    public PresetMinutesDialog(int initial)
+    {
+        Text = "暂时离开 — 预计时长";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        ClientSize = new Size(300, 128);
+        Font = new Font("Microsoft YaHei UI", 9f);
+
+        Label l = new Label();
+        l.Text = "预计多少分钟后回来？";
+        l.AutoSize = true;
+        l.Location = new Point(20, 16);
+        Controls.Add(l);
+
+        num = new NumericUpDown();
+        num.Minimum = 5;
+        num.Maximum = 720;
+        num.Value = Math.Max(5, Math.Min(720, initial));
+        num.Location = new Point(20, 44);
+        num.Size = new Size(84, 26);
+        Controls.Add(num);
+
+        Label unit = new Label();
+        unit.Text = "分钟（5–720）";
+        unit.AutoSize = true;
+        unit.Location = new Point(112, 48);
+        Controls.Add(unit);
+
+        Button ok = new Button();
+        ok.Text = "确定";
+        ok.DialogResult = DialogResult.OK;
+        ok.Location = new Point(104, 88);
+        ok.Size = new Size(80, 28);
+        Controls.Add(ok);
+
+        Button cancel = new Button();
+        cancel.Text = "取消";
+        cancel.DialogResult = DialogResult.Cancel;
+        cancel.Location = new Point(196, 88);
+        cancel.Size = new Size(80, 28);
+        Controls.Add(cancel);
+
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}
+
+// ---------------------------------------------------------------------------
 //  自检（--selftest，不改变显示配置）
 // ---------------------------------------------------------------------------
 public static class SelfTest
@@ -947,13 +1095,19 @@ public static class SelfTest
         try
         {
             Config cfg = Config.Load();
+            string scheme;
+            if (cfg.TopologyMode == 0) scheme = "断开物理屏";
+            else if (cfg.OverlayMode == 2)
+            {
+                OverlayPreset pre = OverlayPresets.Find(cfg.OverlayPreset);
+                scheme = "遮罩层（场景 " + (pre != null ? pre.Name : cfg.OverlayPreset) + "）";
+            }
+            else if (cfg.OverlayMode == 1) scheme = "遮罩层（图片 " + cfg.OverlayImage + "）";
+            else scheme = "遮罩层（纯色 " + cfg.OverlayColor + "）";
             lines.Add("MagicScreen 自检 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             lines.Add("程序目录：" + Config.DirPath);
             lines.Add("配置：分辨率 " + cfg.ResWidth + "x" + cfg.ResHeight + "@" + cfg.Refresh
-                + "，方案=" + (cfg.TopologyMode == 1
-                    ? (cfg.OverlayMode == 1 ? "遮罩层（图片 " + cfg.OverlayImage + "）"
-                                            : "遮罩层（纯色 " + cfg.OverlayColor + "）")
-                    : "断开物理屏")
+                + "，方案=" + scheme
                 + "，热键=" + cfg.Hotkey
                 + "，解锁键=" + cfg.UnlockKey + "×" + cfg.RequiredPresses);
 
