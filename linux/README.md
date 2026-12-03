@@ -2,7 +2,7 @@
 
 远程控制时的本地防窥工具，仅支持 **X11** 会话。
 
-> 状态：0.4.0。当前仓库中没有 Linux 实机环境，构建与静态检查由
+> 状态：0.5.0。当前仓库中没有 Linux 实机环境，构建与静态检查由
 > GitHub Actions 完成（编译、单元测试、deb/tar.gz 打包）；
 > 显示与按键的实际行为请在你的机器上用 `magicscreen --selftest` 与“测试 15 秒”验证。
 
@@ -48,7 +48,7 @@ sudo apt install gir1.2-ayatanaappindicator3-0.1   # 可选：托盘（否则回
 安装 deb：
 
 ```bash
-sudo dpkg -i magicscreen_0.4.0_all.deb
+sudo dpkg -i magicscreen_0.5.0_all.deb
 sudo apt -f install          # 补齐依赖（如有缺失）
 ```
 
